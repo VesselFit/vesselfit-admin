@@ -18,6 +18,8 @@
     user_deleted: "Пользователь удалён",
     grant_created: "Выдана награда",
     grant_broadcast: "Массовый подарок",
+    notification_sent: "Отправлено уведомление",
+    notification_deleted: "Удалено уведомление",
     news_created: "Новость создана",
     news_updated: "Новость обновлена",
     news_deleted: "Новость удалена",
@@ -36,6 +38,10 @@
     news: {
       title: "Новости сайта",
       subtitle: "Публикации синхронизируются с официальной страницей news.html без пересборки."
+    },
+    notifications: {
+      title: "Уведомления от VesselFit",
+      subtitle: "Отправка push-уведомлений пользователям в Android-приложение через VesselFit LiveOps SDK."
     },
     config: {
       title: "Управление приложением",
@@ -59,6 +65,8 @@
     userSortBy: "last_seen",
     userQuery: "",
     grants: [],
+    notifications: [],
+    notifTargetMode: "all",
     chartMode: "dau",
     news: [],
     newsFilter: "all",
@@ -383,6 +391,8 @@
       loadUsers();
     } else if (viewName === "news") {
       loadNews();
+    } else if (viewName === "notifications") {
+      loadNotifications();
     } else if (viewName === "config") {
       loadConfig();
     } else if (viewName === "overview") {
@@ -517,6 +527,17 @@
     });
   }
 
+  function loadNotifications() {
+    return apiCall("admin_list_notifications").then(function (data) {
+      state.notifications = data.notifications || [];
+      var badge = document.getElementById("nav-notifications-count");
+      if (badge) badge.textContent = String(state.notifications.length);
+      syncNotifUsersDatalist();
+      renderNotificationsTable();
+      updateSyncTimestamp();
+    });
+  }
+
   function loadConfig() {
     return apiCall("admin_get_config").then(function (data) {
       state.config = data.config;
@@ -538,7 +559,7 @@
       refreshBtn.disabled = true;
       refreshBtn.textContent = "Загрузка...";
     }
-    return Promise.all([loadOverview(), loadUsers(), loadNews()])
+    return Promise.all([loadOverview(), loadUsers(), loadNews(), loadNotifications()])
       .catch(function (err) {
         if (err && err.message !== "Сессия истекла") {
           showToast(err.message || "Не удалось загрузить данные", "error");
@@ -1394,6 +1415,216 @@
         })
         .finally(function () {
           if (saveBtn) saveBtn.disabled = false;
+        });
+    });
+  }
+
+  // =====================================================
+  // Рендер 3.5: Уведомления от VesselFit (LiveOps Push)
+  // =====================================================
+  var POSE_LABELS = {
+    happy: "Радостный",
+    thumbsup: "Палец вверх",
+    point: "Подсказка",
+    watch: "С часами",
+    notes: "С блокнотом"
+  };
+
+  function syncNotifUsersDatalist() {
+    var dl = document.getElementById("notif-users-datalist");
+    if (!dl) return;
+    dl.textContent = "";
+    state.users.forEach(function (u) {
+      var opt = document.createElement("option");
+      opt.value = u.email;
+      if (u.display_name) opt.label = u.display_name + " (" + u.email + ")";
+      dl.appendChild(opt);
+    });
+  }
+
+  function syncNotifPreview() {
+    var titleEl = document.getElementById("notif-title");
+    var bodyEl = document.getElementById("notif-body");
+    var prevTitle = document.getElementById("notif-preview-title");
+    var prevBody = document.getElementById("notif-preview-body");
+    var counter = document.getElementById("notif-body-counter");
+    var tVal = titleEl ? titleEl.value.trim() : "";
+    var bVal = bodyEl ? bodyEl.value.trim() : "";
+    if (prevTitle) prevTitle.textContent = tVal || "Новые скины Флинта уже в магазине!";
+    if (prevBody) prevBody.textContent = bVal || "Загляни в VesselFit: Флинт приготовил обновление и ждёт тебя на тренировке.";
+    if (counter && bodyEl) counter.textContent = String(bodyEl.value.length) + " / 600";
+  }
+
+  var notifTitleInp = document.getElementById("notif-title");
+  var notifBodyInp = document.getElementById("notif-body");
+  if (notifTitleInp) notifTitleInp.addEventListener("input", syncNotifPreview);
+  if (notifBodyInp) notifBodyInp.addEventListener("input", syncNotifPreview);
+
+  document.querySelectorAll("#notif-target-tabs .seg-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      state.notifTargetMode = tab.getAttribute("data-target-mode") || "all";
+      document.querySelectorAll("#notif-target-tabs .seg-tab").forEach(function (t) {
+        var active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      var emailWrap = document.getElementById("notif-email-wrap");
+      if (emailWrap) {
+        if (state.notifTargetMode === "user") {
+          emailWrap.removeAttribute("hidden");
+          syncNotifUsersDatalist();
+        } else {
+          emailWrap.setAttribute("hidden", "");
+        }
+      }
+    });
+  });
+
+  function renderNotificationsTable() {
+    var tbody = document.getElementById("notif-table-body");
+    var emptyEl = document.getElementById("notif-empty");
+    var metaEl = document.getElementById("notif-total-meta");
+    if (!tbody) return;
+    tbody.textContent = "";
+    if (metaEl) metaEl.textContent = "Всего: " + state.notifications.length;
+
+    if (!state.notifications.length) {
+      if (emptyEl) emptyEl.removeAttribute("hidden");
+      return;
+    }
+    if (emptyEl) emptyEl.setAttribute("hidden", "");
+
+    var nowMs = Date.now();
+    state.notifications.forEach(function (it) {
+      var tr = document.createElement("tr");
+
+      var tdDate = document.createElement("td");
+      tdDate.className = "tabular";
+      tdDate.textContent = formatDateTime(it.created_at);
+      tr.appendChild(tdDate);
+
+      var tdTarget = document.createElement("td");
+      tdTarget.textContent = it.target_email === "__ALL__" ? "Все пользователи" : it.target_email;
+      tr.appendChild(tdTarget);
+
+      var tdMsg = document.createElement("td");
+      var tSpan = document.createElement("span");
+      tSpan.className = "notif-msg-title";
+      tSpan.textContent = it.title || "";
+      var bSpan = document.createElement("span");
+      bSpan.className = "notif-msg-body";
+      bSpan.textContent = it.body || "";
+      var pSpan = document.createElement("span");
+      pSpan.className = "user-meta-line";
+      pSpan.textContent = "Флинт: " + (POSE_LABELS[it.fox_pose] || it.fox_pose || "Радостный");
+      tdMsg.appendChild(tSpan);
+      tdMsg.appendChild(bSpan);
+      tdMsg.appendChild(pSpan);
+      tr.appendChild(tdMsg);
+
+      var tdStatus = document.createElement("td");
+      var isLive = Boolean(it.active) && normalizeMs(it.expires_at) > nowMs;
+      var st = document.createElement("span");
+      st.className = "status-cell " + (isLive ? "status-active" : "status-draft");
+      st.textContent = isLive ? "Активно" : "Истекло";
+      tdStatus.appendChild(st);
+      tr.appendChild(tdStatus);
+
+      var tdAct = document.createElement("td");
+      tdAct.className = "col-actions";
+      var wrap = document.createElement("div");
+      wrap.className = "row-actions";
+
+      var reuseBtn = document.createElement("button");
+      reuseBtn.type = "button";
+      reuseBtn.className = "row-action-btn";
+      reuseBtn.textContent = "Повторить";
+      reuseBtn.addEventListener("click", function () {
+        if (notifTitleInp) notifTitleInp.value = it.title || "";
+        if (notifBodyInp) notifBodyInp.value = it.body || "";
+        var poseSel = document.getElementById("notif-pose");
+        if (poseSel) poseSel.value = it.fox_pose || "happy";
+        syncNotifPreview();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      wrap.appendChild(reuseBtn);
+
+      var delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "row-action-btn is-danger";
+      delBtn.textContent = "Удалить";
+      delBtn.addEventListener("click", function () {
+        openConfirm(
+          "Удалить уведомление?",
+          "Уведомление «" + it.title + "» перестанет доставляться новым устройствам и исчезнет из списка.",
+          function () {
+            apiCall("admin_delete_notification", { id: it.id })
+              .then(function () {
+                showToast("Уведомление удалено", "success");
+                return loadNotifications();
+              })
+              .catch(function (err) {
+                showToast(err.message || "Не удалось удалить уведомление", "error");
+              });
+          }
+        );
+      });
+      wrap.appendChild(delBtn);
+
+      tdAct.appendChild(wrap);
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    });
+  }
+
+  var notifSendForm = document.getElementById("notif-send-form");
+  if (notifSendForm) {
+    notifSendForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var btn = document.getElementById("notif-submit-btn");
+      var title = notifTitleInp ? notifTitleInp.value.trim() : "";
+      var body = notifBodyInp ? notifBodyInp.value.trim() : "";
+      var pose = (document.getElementById("notif-pose") || {}).value || "happy";
+      var ttl = parseInt((document.getElementById("notif-ttl") || {}).value || "168", 10) || 168;
+      var targetEmail = "__ALL__";
+      if (state.notifTargetMode === "user") {
+        targetEmail = ((document.getElementById("notif-target-email") || {}).value || "").trim().toLowerCase();
+        if (!targetEmail || targetEmail.indexOf("@") === -1) {
+          showToast("Введите корректный email получателя", "error");
+          return;
+        }
+      }
+      if (title.length < 2 || body.length < 3) {
+        showToast("Заполните заголовок и текст уведомления", "error");
+        return;
+      }
+
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Отправка...";
+      }
+      apiCall("admin_send_notification", {
+        target_email: targetEmail,
+        title: title,
+        body: body,
+        fox_pose: pose,
+        ttl_hours: ttl
+      })
+        .then(function (data) {
+          showToast(data.message || "Уведомление отправлено", "success");
+          if (notifTitleInp) notifTitleInp.value = "";
+          if (notifBodyInp) notifBodyInp.value = "";
+          syncNotifPreview();
+          return Promise.all([loadNotifications(), loadOverview()]);
+        })
+        .catch(function (err) {
+          showToast(err.message || "Не удалось отправить уведомление", "error");
+        })
+        .finally(function () {
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = "Отправить уведомление";
+          }
         });
     });
   }
