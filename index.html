@@ -18,7 +18,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=110">
+  <link rel="stylesheet" href="./styles.css?v=120">
 </head>
 <body>
   <!-- Экран входа администратора -->
@@ -138,6 +138,15 @@
           </svg>
           <span class="nav-label">Новости сайта</span>
           <span class="nav-count tabular" id="nav-news-count">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="notifications">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          <span class="nav-label">Уведомления</span>
+          <span class="nav-count tabular" id="nav-notifications-count">0</span>
         </button>
 
         <button type="button" class="nav-item" data-view="config">
@@ -415,6 +424,123 @@
               <img src="./assets/fox_notes.webp" alt="" width="118" height="118">
               <h2>Новостей пока нет</h2>
               <p>Создайте первую публикацию: сразу после включения публикации она появится на странице news.html официального сайта.</p>
+            </div>
+          </section>
+        </section>
+
+        <!-- Раздел 3.5: Уведомления от VesselFit -->
+        <section class="view-section" id="view-notifications" aria-label="Уведомления от VesselFit" hidden>
+          <div class="notif-layout">
+            <form class="panel notif-form" id="notif-send-form">
+              <div class="panel-head">
+                <h2>Отправить уведомление</h2>
+                <span class="panel-meta">VesselFit LiveOps SDK (РФ)</span>
+              </div>
+
+              <div class="field-group">
+                <label for="notif-target-mode">Кому отправить</label>
+                <div class="segmented-bar segmented-bar-compact" role="tablist" id="notif-target-tabs">
+                  <button type="button" class="seg-tab is-active" role="tab" aria-selected="true" data-target-mode="all">Всем пользователям</button>
+                  <button type="button" class="seg-tab" role="tab" aria-selected="false" data-target-mode="user">Конкретному email</button>
+                </div>
+              </div>
+
+              <div class="field-group" id="notif-email-wrap" hidden>
+                <label for="notif-target-email">Email получателя</label>
+                <input type="text" id="notif-target-email" list="notif-users-datalist" placeholder="Начните вводить email пользователя">
+                <datalist id="notif-users-datalist"></datalist>
+              </div>
+
+              <div class="field-group">
+                <label for="notif-title">Заголовок</label>
+                <input type="text" id="notif-title" minlength="2" maxlength="120" placeholder="Например: Новые скины Флинта уже в магазине!" required>
+              </div>
+
+              <div class="field-group">
+                <div class="field-label-row">
+                  <label for="notif-body">Текст уведомления</label>
+                  <span class="char-counter tabular" id="notif-body-counter">0 / 600</span>
+                </div>
+                <textarea id="notif-body" rows="4" minlength="3" maxlength="600" placeholder="Короткое и живое сообщение, которое придёт в шторку Android и внутри приложения." required></textarea>
+              </div>
+
+              <div class="field-grid-2">
+                <div class="field-group">
+                  <label for="notif-pose">Эмоция Флинта</label>
+                  <select id="notif-pose">
+                    <option value="happy">Радостный Флинт</option>
+                    <option value="thumbsup">Палец вверх (награда)</option>
+                    <option value="point">Подсказка / новость</option>
+                    <option value="watch">С часами (напоминание)</option>
+                    <option value="notes">С блокнотом (отчёт)</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="notif-ttl">Актуально в течение</label>
+                  <select id="notif-ttl">
+                    <option value="24">24 часа</option>
+                    <option value="72">3 дня</option>
+                    <option value="168" selected>7 дней</option>
+                    <option value="720">30 дней</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="modal-actions">
+                <button type="submit" class="tactile-btn tactile-btn-sm" id="notif-submit-btn">Отправить уведомление</button>
+              </div>
+            </form>
+
+            <section class="panel notif-preview-panel" aria-label="Предпросмотр уведомления">
+              <div class="panel-head">
+                <h2>Как увидит пользователь</h2>
+                <span class="panel-meta">Android шторка</span>
+              </div>
+
+              <div class="notif-preview-card">
+                <div class="notif-preview-meta">
+                  <img src="./assets/fox_splash_hd.webp" alt="" width="18" height="18">
+                  <strong>VesselFit</strong>
+                  <span>· сейчас</span>
+                </div>
+                <div class="notif-preview-row">
+                  <div class="notif-preview-copy">
+                    <strong id="notif-preview-title">Новые скины Флинта уже в магазине!</strong>
+                    <p id="notif-preview-body">Загляни в VesselFit: Флинт приготовил обновление и ждёт тебя на тренировке.</p>
+                  </div>
+                  <img class="notif-preview-fox" id="notif-preview-fox" src="./assets/fox_splash_hd.webp" alt="" width="48" height="48">
+                </div>
+              </div>
+
+              <p class="notif-preview-hint">
+                Каждое уведомление доставляется на устройство ровно один раз: мгновенно при открытом приложении (в течение 12 сек) и в фоне через WorkManager, когда приложение закрыто.
+              </p>
+            </section>
+          </div>
+
+          <section class="panel panel-flush grants-panel" aria-label="История отправленных уведомлений">
+            <div class="grants-panel-head">
+              <h2>Отправленные уведомления</h2>
+              <span class="panel-meta tabular" id="notif-total-meta">Всего: 0</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Дата</th>
+                    <th>Получатель</th>
+                    <th>Уведомление</th>
+                    <th>Статус</th>
+                    <th class="col-actions">Действия</th>
+                  </tr>
+                </thead>
+                <tbody id="notif-table-body"></tbody>
+              </table>
+            </div>
+            <div class="empty-block" id="notif-empty" hidden>
+              <img src="./assets/fox_notes.webp" alt="" width="112" height="112">
+              <h2>Уведомлений пока нет</h2>
+              <p>Отправьте первое уведомление от VesselFit через форму выше — оно появится здесь и уйдёт пользователям.</p>
             </div>
           </section>
         </section>
@@ -772,6 +898,6 @@
   <!-- Всплывающее уведомление -->
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="./app.js?v=110" defer></script>
+  <script src="./app.js?v=120" defer></script>
 </body>
 </html>
