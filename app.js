@@ -26,14 +26,70 @@
     config_updated: "Настройки сохранены"
   };
 
+  var SKIN_LABELS = {
+    fox_skin1: "Флинт-Каратист",
+    fox_skin2: "Флинт-Космонавт",
+    fox_skin3: "Флинт-Отпускник",
+    fox_skin4: "Флинт — Дед Мороз",
+    fox_skin5: "Флинт-Лыжник",
+    fox_skin6: "Супер-Флинт",
+    fox_hardcore_skin: "Ультра-Флинт"
+  };
+
+  var DEFAULT_SKIN_PRICES = {
+    fox_skin1: 1000,
+    fox_skin2: 1000,
+    fox_skin3: 1000,
+    fox_skin4: 1000,
+    fox_skin5: 1000,
+    fox_skin6: 1500
+  };
+
+  var KNOWN_REMOTE_STRINGS = [
+    { key: "main.ready", label: "Подзаголовок на Главной", placeholder: "Готов к новым победам?" },
+    { key: "store.section_popular", label: "Магазин: заголовок «Популярное»", placeholder: "Популярное" },
+    { key: "store.section_skins", label: "Магазин: заголовок «Скины Флинта»", placeholder: "Скины Флинта" },
+    { key: "store.freeze_title", label: "Магазин: название заморозки", placeholder: "Заморозка" },
+    { key: "store.ad_title", label: "Магазин: название видеорекламы", placeholder: "Видеореклама" },
+    { key: "store.ad_subtitle", label: "Магазин: подпись видеорекламы", placeholder: "Смотреть видео" }
+  ];
+
+  var KNOWN_FEATURE_FLAGS = [
+    { key: "dynamic_blocks_enabled", title: "Динамические UI-блоки (SDUI)", desc: "Показывать карточки, созданные в конструкторе SDK." },
+    { key: "streak_freeze_enabled", title: "Покупка заморозки в магазине", desc: "Отображать карточку заморозки стрика в StoreScreen." },
+    { key: "food_scanner_enabled", title: "ИИ-сканер еды", desc: "Доступность сканера блюд по фото." },
+    { key: "camera_workouts_enabled", title: "Тренировки с камерой", desc: "Подсчёт упражнений через MediaPipe Pose." },
+    { key: "store_enabled", title: "Магазин Флинта", desc: "Доступность раздела магазина." },
+    { key: "chat_enabled", title: "ИИ-тренер (чат)", desc: "Доступность чата с локальной моделью." },
+    { key: "gifts_enabled", title: "Экран распаковки подарков", desc: "Анимация коробки при получении наград." }
+  ];
+
+  var BLOCK_ACTION_LABELS = {
+    none: "Без действия",
+    open_store: "Магазин",
+    open_workout: "Тренировки",
+    open_food: "Еда и план",
+    open_chat: "Чат с ИИ",
+    open_notifications: "Уведомления",
+    open_url: "Внешняя ссылка"
+  };
+
   var VIEW_META = {
     overview: {
       title: "Обзор и статистика",
       subtitle: "DAU, тренировки, стрики, баланс монет и состояние сервисов Yandex Cloud."
     },
     users: {
-      title: "Пользователи и LiveOps",
-      subtitle: "Стрики, тренировки, монеты, выдача бонусов через VesselFit SDK и управление доступом."
+      title: "Пользователи и телеметрия",
+      subtitle: "Стрики, тренировки, монеты, профили и управление доступом."
+    },
+    grants: {
+      title: "Выдача наград и подарков",
+      subtitle: "Монеты, заморозки, стрик, опыт XP и скины Флинта с доставкой через VesselFit LiveOps SDK."
+    },
+    sdk: {
+      title: "LiveOps SDK и Конструктор UI",
+      subtitle: "Меняйте строки, цены, множитель монет, флаги функций и добавляйте новые UI-блоки без пересборки APK."
     },
     news: {
       title: "Новости сайта",
@@ -65,6 +121,20 @@
     userSortBy: "last_seen",
     userQuery: "",
     grants: [],
+    studioGrantMode: "user",
+    sdkSubTab: "blocks",
+    sdkDirty: false,
+    sdkDraft: {
+      remote_strings: {},
+      feature_flags: {},
+      economy_rules: {
+        freeze_price: 200,
+        coins_multiplier: 1.0,
+        workout_bonus_coins: 0,
+        skin_prices: Object.assign({}, DEFAULT_SKIN_PRICES)
+      },
+      dynamic_blocks: []
+    },
     notifications: [],
     notifTargetMode: "all",
     chartMode: "dau",
@@ -387,8 +457,10 @@
 
     if (viewName === "audit") {
       loadAudit();
-    } else if (viewName === "users") {
+    } else if (viewName === "users" || viewName === "grants") {
       loadUsers();
+    } else if (viewName === "sdk") {
+      loadConfig();
     } else if (viewName === "news") {
       loadNews();
     } else if (viewName === "notifications") {
@@ -408,7 +480,12 @@
 
   document.querySelectorAll("[data-jump]").forEach(function (btn) {
     btn.addEventListener("click", function () {
-      switchView(btn.getAttribute("data-jump"));
+      var targetView = btn.getAttribute("data-jump");
+      var sdkTab = btn.getAttribute("data-sdk-tab");
+      switchView(targetView);
+      if (targetView === "sdk" && sdkTab) {
+        switchSdkSubTab(sdkTab);
+      }
     });
   });
 
@@ -513,6 +590,8 @@
       state.grants = (results[1] && results[1].grants) || [];
       renderUsersTable();
       renderGrantsTable();
+      syncGrantUsersDatalist();
+      syncNotifUsersDatalist();
       updateSyncTimestamp();
     });
   }
@@ -911,7 +990,7 @@
       var grantBtn = document.createElement("button");
       grantBtn.type = "button";
       grantBtn.className = "row-action-btn is-accent";
-      grantBtn.textContent = "Монеты";
+      grantBtn.textContent = "Выдать";
       grantBtn.addEventListener("click", function () {
         openGrantModal(u.email, u.display_name || u.email);
       });
@@ -956,10 +1035,20 @@
     });
   }
 
-  function renderGrantsTable() {
-    var tbody = document.getElementById("grants-table-body");
-    var emptyEl = document.getElementById("grants-empty");
-    var metaEl = document.getElementById("grants-total-meta");
+  function formatGrantSummary(g) {
+    var parts = [];
+    if (g.coins_delta) parts.push((g.coins_delta > 0 ? "+" : "") + g.coins_delta + " монет");
+    if (g.streak_delta) parts.push((g.streak_delta > 0 ? "+" : "") + g.streak_delta + " дн стрика");
+    if (g.freezes_delta) parts.push("+" + g.freezes_delta + " заморозка");
+    if (g.xp_delta) parts.push("+" + g.xp_delta + " XP");
+    if (g.unlock_skin_id) parts.push("Скин: " + (SKIN_LABELS[g.unlock_skin_id] || g.unlock_skin_id));
+    return parts.join(" · ") || "0";
+  }
+
+  function renderGrantsRowsInto(tbodyId, emptyId, metaId, limitCount) {
+    var tbody = document.getElementById(tbodyId);
+    var emptyEl = document.getElementById(emptyId);
+    var metaEl = document.getElementById(metaId);
     if (!tbody) return;
     tbody.textContent = "";
     if (metaEl) metaEl.textContent = "Всего: " + state.grants.length;
@@ -970,7 +1059,7 @@
     }
     if (emptyEl) emptyEl.setAttribute("hidden", "");
 
-    state.grants.slice(0, 40).forEach(function (g) {
+    state.grants.slice(0, limitCount).forEach(function (g) {
       var tr = document.createElement("tr");
 
       var tdDate = document.createElement("td");
@@ -984,11 +1073,7 @@
 
       var tdReward = document.createElement("td");
       tdReward.className = "tabular";
-      var parts = [];
-      if (g.coins_delta) parts.push((g.coins_delta > 0 ? "+" : "") + g.coins_delta + " монет");
-      if (g.streak_delta) parts.push((g.streak_delta > 0 ? "+" : "") + g.streak_delta + " дн стрика");
-      if (g.freezes_delta) parts.push("+" + g.freezes_delta + " заморозка");
-      tdReward.textContent = parts.join(" · ") || "0";
+      tdReward.textContent = formatGrantSummary(g);
       tr.appendChild(tdReward);
 
       var tdReason = document.createElement("td");
@@ -1006,6 +1091,13 @@
     });
   }
 
+  function renderGrantsTable() {
+    var navBadge = document.getElementById("nav-grants-count");
+    if (navBadge) navBadge.textContent = String(state.grants.length);
+    renderGrantsRowsInto("grants-table-body", "grants-empty", "grants-total-meta", 40);
+    renderGrantsRowsInto("studio-grants-table-body", "studio-grants-empty", "studio-grants-total-meta", 100);
+  }
+
   function openGrantModal(email, label) {
     document.getElementById("grant-target-email").value = email;
     document.getElementById("grant-target-label").textContent =
@@ -1013,6 +1105,10 @@
     document.getElementById("grant-coins").value = "100";
     document.getElementById("grant-streak").value = "0";
     document.getElementById("grant-freezes").value = "0";
+    var xpInp = document.getElementById("grant-xp");
+    if (xpInp) xpInp.value = "0";
+    var skinSel = document.getElementById("grant-skin");
+    if (skinSel) skinSel.value = "";
     document.getElementById("grant-reason").value = "Подарок от команды VesselFit!";
     openModal("modal-grant");
   }
@@ -1041,10 +1137,12 @@
       var coinsDelta = parseInt(document.getElementById("grant-coins").value, 10) || 0;
       var streakDelta = parseInt(document.getElementById("grant-streak").value, 10) || 0;
       var freezesDelta = parseInt(document.getElementById("grant-freezes").value, 10) || 0;
+      var xpDelta = parseInt((document.getElementById("grant-xp") || {}).value || "0", 10) || 0;
+      var unlockSkinId = ((document.getElementById("grant-skin") || {}).value || "").trim();
       var reason = document.getElementById("grant-reason").value.trim() || "Подарок от команды VesselFit!";
 
-      if (coinsDelta === 0 && streakDelta === 0 && freezesDelta === 0) {
-        showToast("Укажите монеты, стрик или заморозки", "error");
+      if (coinsDelta === 0 && streakDelta === 0 && freezesDelta === 0 && xpDelta === 0 && !unlockSkinId) {
+        showToast("Укажите монеты, стрик, заморозки, XP или скин", "error");
         return;
       }
 
@@ -1054,6 +1152,8 @@
         coins_delta: coinsDelta,
         streak_delta: streakDelta,
         freezes_delta: freezesDelta,
+        xp_delta: xpDelta,
+        unlock_skin_id: unlockSkinId,
         reason: reason
       })
         .then(function (data) {
@@ -1066,6 +1166,856 @@
         })
         .finally(function () {
           if (submitBtn) submitBtn.disabled = false;
+        });
+    });
+  }
+
+  // =====================================================
+  // Раздел 2.5: Студия выдачи наград (Grants Studio)
+  // =====================================================
+  function syncGrantUsersDatalist() {
+    var dl = document.getElementById("studio-grant-users-datalist");
+    if (!dl) return;
+    dl.textContent = "";
+    state.users.forEach(function (u) {
+      var opt = document.createElement("option");
+      opt.value = u.email;
+      opt.label = (u.display_name ? u.display_name + " · " : "") + (u.fit_coins || 0) + " монет · стрик " + (u.streak_count || 0);
+      dl.appendChild(opt);
+    });
+    syncStudioGrantPreview();
+  }
+
+  function syncStudioGrantPreview() {
+    var coins = parseInt((document.getElementById("studio-grant-coins") || {}).value || "0", 10) || 0;
+    var streak = parseInt((document.getElementById("studio-grant-streak") || {}).value || "0", 10) || 0;
+    var freezes = parseInt((document.getElementById("studio-grant-freezes") || {}).value || "0", 10) || 0;
+    var xp = parseInt((document.getElementById("studio-grant-xp") || {}).value || "0", 10) || 0;
+    var skin = ((document.getElementById("studio-grant-skin") || {}).value || "").trim();
+    var reason = ((document.getElementById("studio-grant-reason") || {}).value || "").trim();
+    var emailVal = ((document.getElementById("studio-grant-email") || {}).value || "").trim().toLowerCase();
+
+    var pillsWrap = document.getElementById("studio-grant-preview-pills");
+    if (pillsWrap) {
+      pillsWrap.textContent = "";
+      var pills = [];
+      if (coins !== 0) pills.push({ text: (coins > 0 ? "+" : "") + coins + " монет", cls: "is-gold" });
+      if (streak !== 0) pills.push({ text: (streak > 0 ? "+" : "") + streak + " дн. стрика", cls: "is-orange" });
+      if (freezes > 0) pills.push({ text: "+" + freezes + " заморозка", cls: "is-blue" });
+      if (xp > 0) pills.push({ text: "+" + xp + " XP", cls: "is-green" });
+      if (skin) pills.push({ text: SKIN_LABELS[skin] || skin, cls: "is-orange" });
+      if (!pills.length) pills.push({ text: "Выберите награду", cls: "is-gold" });
+      pills.forEach(function (p) {
+        var sp = document.createElement("span");
+        sp.className = "gift-pill " + p.cls;
+        sp.textContent = p.text;
+        pillsWrap.appendChild(sp);
+      });
+    }
+
+    var msgEl = document.getElementById("studio-grant-preview-msg");
+    if (msgEl) msgEl.textContent = reason || "Подарок от команды VesselFit!";
+
+    var targetEl = document.getElementById("studio-grant-preview-target");
+    var hintEl = document.getElementById("studio-grant-user-hint");
+    if (state.studioGrantMode === "all") {
+      if (targetEl) targetEl.textContent = "Получатели: все пользователи VesselFit (" + state.users.length + ")";
+    } else {
+      var found = state.users.find(function (u) { return (u.email || "").toLowerCase() === emailVal; });
+      if (found) {
+        if (hintEl) {
+          hintEl.textContent = "Баланс: " + (found.fit_coins || 0) + " монет · Стрик: " + (found.streak_count || 0) + " дн · XP: " + (found.user_xp || 0);
+        }
+        if (targetEl) targetEl.textContent = "Получатель: " + (found.display_name || found.email) + " (" + found.email + ")";
+      } else {
+        if (hintEl) hintEl.textContent = emailVal ? "Будет создан/найден аккаунт: " + emailVal : "Выберите аккаунт из списка — покажем его текущий баланс и стрик.";
+        if (targetEl) targetEl.textContent = emailVal ? "Получатель: " + emailVal : "Получатель: не выбран";
+      }
+    }
+  }
+
+  document.querySelectorAll("#studio-grant-target-tabs .seg-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      state.studioGrantMode = tab.getAttribute("data-grant-mode") || "user";
+      document.querySelectorAll("#studio-grant-target-tabs .seg-tab").forEach(function (t) {
+        var active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      var wrap = document.getElementById("studio-grant-email-wrap");
+      if (wrap) {
+        if (state.studioGrantMode === "all") wrap.setAttribute("hidden", "");
+        else wrap.removeAttribute("hidden");
+      }
+      syncStudioGrantPreview();
+    });
+  });
+
+  var STUDIO_BUNDLES = {
+    starter: { coins: 200, streak: 0, freezes: 0, xp: 0, skin: "", reason: "Стартовый бонус от команды VesselFit!" },
+    rescue: { coins: 100, streak: 0, freezes: 1, xp: 0, skin: "", reason: "Спасаем твой стрик! Держи заморозку и бонус монет." },
+    compensation: { coins: 500, streak: 0, freezes: 1, xp: 150, skin: "", reason: "Спасибо за терпение! Компенсация и бонус от команды VesselFit." },
+    vip: { coins: 1000, streak: 0, freezes: 1, xp: 500, skin: "fox_skin6", reason: "VIP-подарок от Флинта: Супер-Флинт, монеты и XP!" }
+  };
+
+  document.querySelectorAll("#studio-grant-bundles .bundle-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var b = STUDIO_BUNDLES[btn.getAttribute("data-bundle")];
+      if (!b) return;
+      document.getElementById("studio-grant-coins").value = String(b.coins);
+      document.getElementById("studio-grant-streak").value = String(b.streak);
+      document.getElementById("studio-grant-freezes").value = String(b.freezes);
+      document.getElementById("studio-grant-xp").value = String(b.xp);
+      document.getElementById("studio-grant-skin").value = b.skin;
+      document.getElementById("studio-grant-reason").value = b.reason;
+      syncStudioGrantPreview();
+    });
+  });
+
+  ["studio-grant-email", "studio-grant-coins", "studio-grant-streak", "studio-grant-freezes", "studio-grant-xp", "studio-grant-skin", "studio-grant-reason"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("input", syncStudioGrantPreview);
+      el.addEventListener("change", syncStudioGrantPreview);
+    }
+  });
+
+  var studioGrantResetBtn = document.getElementById("studio-grant-reset-btn");
+  if (studioGrantResetBtn) {
+    studioGrantResetBtn.addEventListener("click", function () {
+      document.getElementById("studio-grant-coins").value = "200";
+      document.getElementById("studio-grant-streak").value = "0";
+      document.getElementById("studio-grant-freezes").value = "0";
+      document.getElementById("studio-grant-xp").value = "0";
+      document.getElementById("studio-grant-skin").value = "";
+      document.getElementById("studio-grant-reason").value = "Подарок от команды VesselFit!";
+      syncStudioGrantPreview();
+    });
+  }
+
+  var studioGrantForm = document.getElementById("studio-grant-form");
+  if (studioGrantForm) {
+    studioGrantForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var submitBtn = document.getElementById("studio-grant-submit-btn");
+      var targetEmail = state.studioGrantMode === "all"
+        ? "__ALL__"
+        : ((document.getElementById("studio-grant-email") || {}).value || "").trim().toLowerCase();
+      var coinsDelta = parseInt(document.getElementById("studio-grant-coins").value, 10) || 0;
+      var streakDelta = parseInt(document.getElementById("studio-grant-streak").value, 10) || 0;
+      var freezesDelta = parseInt(document.getElementById("studio-grant-freezes").value, 10) || 0;
+      var xpDelta = parseInt(document.getElementById("studio-grant-xp").value, 10) || 0;
+      var unlockSkinId = (document.getElementById("studio-grant-skin").value || "").trim();
+      var reason = document.getElementById("studio-grant-reason").value.trim() || "Подарок от команды VesselFit!";
+
+      if (targetEmail !== "__ALL__" && (!targetEmail || targetEmail.indexOf("@") === -1)) {
+        showToast("Укажите корректный email получателя или выберите «Всем пользователям»", "error");
+        return;
+      }
+      if (coinsDelta === 0 && streakDelta === 0 && freezesDelta === 0 && xpDelta === 0 && !unlockSkinId) {
+        showToast("Укажите хотя бы одну награду для выдачи", "error");
+        return;
+      }
+
+      function doSend() {
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Отправка...";
+        }
+        apiCall("admin_grant_reward", {
+          email: targetEmail,
+          coins_delta: coinsDelta,
+          streak_delta: streakDelta,
+          freezes_delta: freezesDelta,
+          xp_delta: xpDelta,
+          unlock_skin_id: unlockSkinId,
+          reason: reason
+        })
+          .then(function (data) {
+            showToast(data.message || "Подарок отправлен!", "success");
+            return Promise.all([loadUsers(), loadOverview()]);
+          })
+          .catch(function (err) {
+            showToast(err.message || "Не удалось выдать награду", "error");
+          })
+          .finally(function () {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = "Отправить подарок";
+            }
+          });
+      }
+
+      if (targetEmail === "__ALL__") {
+        openConfirm(
+          "Выдать подарок всем пользователям?",
+          "Награда будет поставлена в очередь для всех " + state.users.length + " пользователей VesselFit.",
+          doSend
+        );
+      } else {
+        doSend();
+      }
+    });
+  }
+
+  // =====================================================
+  // Раздел 2.8: LiveOps SDK и Конструктор UI (SDUI + Strings + Economy + Flags + JSON)
+  // =====================================================
+  function setSdkDirty(isDirty) {
+    state.sdkDirty = Boolean(isDirty);
+    var badge = document.getElementById("sdk-dirty-badge");
+    if (badge) {
+      if (state.sdkDirty) badge.removeAttribute("hidden");
+      else badge.setAttribute("hidden", "");
+    }
+  }
+
+  function hydrateSdkDraftFromConfig(cfg) {
+    if (!cfg) return;
+    var econ = cfg.economy_rules || {};
+    var prices = Object.assign({}, DEFAULT_SKIN_PRICES, econ.skin_prices || {});
+    state.sdkDraft = {
+      remote_strings: Object.assign({}, cfg.remote_strings || {}),
+      feature_flags: Object.assign({}, cfg.feature_flags || {}),
+      economy_rules: {
+        freeze_price: econ.freeze_price != null ? Number(econ.freeze_price) : 200,
+        coins_multiplier: econ.coins_multiplier != null ? Number(econ.coins_multiplier) : 1.0,
+        workout_bonus_coins: econ.workout_bonus_coins != null ? Number(econ.workout_bonus_coins) : 0,
+        skin_prices: prices
+      },
+      dynamic_blocks: Array.isArray(cfg.dynamic_blocks)
+        ? cfg.dynamic_blocks.map(function (b) { return Object.assign({}, b); })
+        : []
+    };
+    setSdkDirty(false);
+    renderSdkAllPanels();
+  }
+
+  function switchSdkSubTab(panelName) {
+    state.sdkSubTab = panelName;
+    document.querySelectorAll("#sdk-subtabs .seg-tab").forEach(function (t) {
+      var active = t.getAttribute("data-sdk-panel") === panelName;
+      t.classList.toggle("is-active", active);
+      t.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    document.querySelectorAll(".sdk-panel").forEach(function (p) {
+      if (p.id === "sdk-panel-" + panelName) p.removeAttribute("hidden");
+      else p.setAttribute("hidden", "");
+    });
+    if (panelName === "json") {
+      syncSdkJsonEditor();
+    }
+  }
+
+  document.querySelectorAll("#sdk-subtabs .seg-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      switchSdkSubTab(tab.getAttribute("data-sdk-panel") || "blocks");
+    });
+  });
+
+  function renderSdkAllPanels() {
+    var activeCount = (state.sdkDraft.dynamic_blocks || []).filter(function (b) { return b.enabled !== false; }).length;
+    var navBadge = document.getElementById("nav-sdk-blocks-count");
+    if (navBadge) navBadge.textContent = String(activeCount);
+    renderSdkBlocksList();
+    syncSdkBlockPreview();
+    renderSdkStringsPanel();
+    renderSdkEconomyAndFlagsPanel();
+    syncSdkJsonEditor();
+  }
+
+  function syncSdkBlockPreview() {
+    var placement = (document.getElementById("sdk-blk-placement") || {}).value || "main";
+    var accent = (document.getElementById("sdk-blk-accent") || {}).value || "orange";
+    var pose = (document.getElementById("sdk-blk-pose") || {}).value || "happy";
+    var badge = ((document.getElementById("sdk-blk-badge") || {}).value || "").trim();
+    var title = ((document.getElementById("sdk-blk-title") || {}).value || "").trim();
+    var body = ((document.getElementById("sdk-blk-body") || {}).value || "").trim();
+    var cta = ((document.getElementById("sdk-blk-cta") || {}).value || "").trim();
+    var action = (document.getElementById("sdk-blk-action") || {}).value || "open_store";
+
+    var urlWrap = document.getElementById("sdk-blk-url-wrap");
+    if (urlWrap) {
+      if (action === "open_url") urlWrap.removeAttribute("hidden");
+      else urlWrap.setAttribute("hidden", "");
+    }
+
+    var placeLabel = document.getElementById("sdk-preview-placement");
+    if (placeLabel) placeLabel.textContent = placement === "store" ? "Магазин (StoreScreen)" : "Главная (MainScreen)";
+
+    var card = document.getElementById("sdk-live-card");
+    if (card) {
+      card.className = "sdui-preview-card is-" + accent;
+    }
+
+    var badgeEl = document.getElementById("sdk-prev-badge");
+    if (badgeEl) {
+      if (badge) {
+        badgeEl.textContent = badge;
+        badgeEl.removeAttribute("hidden");
+      } else {
+        badgeEl.setAttribute("hidden", "");
+      }
+    }
+
+    var titleEl = document.getElementById("sdk-prev-title");
+    if (titleEl) titleEl.textContent = title || "Выходные двойных монет!";
+    var bodyEl = document.getElementById("sdk-prev-body");
+    if (bodyEl) bodyEl.textContent = body || "Все тренировки приносят в 2 раза больше монет Флинта.";
+
+    var foxEl = document.getElementById("sdk-prev-fox");
+    if (foxEl) {
+      if (pose === "none") {
+        foxEl.setAttribute("hidden", "");
+      } else {
+        foxEl.removeAttribute("hidden");
+        foxEl.src = pose === "notes" ? "./assets/fox_notes.webp" : "./assets/fox_splash_hd.webp";
+      }
+    }
+
+    var ctaEl = document.getElementById("sdk-prev-cta");
+    if (ctaEl) {
+      if (action !== "none" && cta) {
+        ctaEl.textContent = cta;
+        ctaEl.removeAttribute("hidden");
+      } else {
+        ctaEl.setAttribute("hidden", "");
+      }
+    }
+  }
+
+  ["sdk-blk-placement", "sdk-blk-accent", "sdk-blk-pose", "sdk-blk-badge", "sdk-blk-order", "sdk-blk-title", "sdk-blk-body", "sdk-blk-cta", "sdk-blk-action"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("input", syncSdkBlockPreview);
+      el.addEventListener("change", syncSdkBlockPreview);
+    }
+  });
+
+  function resetSdkBlockForm() {
+    document.getElementById("sdk-blk-edit-idx").value = "-1";
+    document.getElementById("sdk-block-form-title").textContent = "Новый UI-блок";
+    document.getElementById("sdk-blk-save-btn").textContent = "Добавить блок в список";
+    document.getElementById("sdk-blk-placement").value = "main";
+    document.getElementById("sdk-blk-accent").value = "orange";
+    document.getElementById("sdk-blk-pose").value = "happy";
+    document.getElementById("sdk-blk-badge").value = "";
+    document.getElementById("sdk-blk-order").value = String((state.sdkDraft.dynamic_blocks || []).length + 1);
+    document.getElementById("sdk-blk-title").value = "";
+    document.getElementById("sdk-blk-body").value = "";
+    document.getElementById("sdk-blk-cta").value = "";
+    document.getElementById("sdk-blk-action").value = "open_store";
+    document.getElementById("sdk-blk-url").value = "";
+    document.getElementById("sdk-blk-enabled").checked = true;
+    syncSdkBlockPreview();
+  }
+
+  var sdkBlockNewBtn = document.getElementById("sdk-block-new-btn");
+  if (sdkBlockNewBtn) sdkBlockNewBtn.addEventListener("click", resetSdkBlockForm);
+
+  function loadSdkBlockIntoForm(idx) {
+    var b = state.sdkDraft.dynamic_blocks[idx];
+    if (!b) return;
+    document.getElementById("sdk-blk-edit-idx").value = String(idx);
+    document.getElementById("sdk-block-form-title").textContent = "Редактировать блок: " + (b.title || b.id);
+    document.getElementById("sdk-blk-save-btn").textContent = "Сохранить правки блока";
+    document.getElementById("sdk-blk-placement").value = b.placement || "main";
+    document.getElementById("sdk-blk-accent").value = b.accent || "orange";
+    document.getElementById("sdk-blk-pose").value = b.fox_pose || "happy";
+    document.getElementById("sdk-blk-badge").value = b.badge || "";
+    document.getElementById("sdk-blk-order").value = String(b.order != null ? b.order : idx);
+    document.getElementById("sdk-blk-title").value = b.title || "";
+    document.getElementById("sdk-blk-body").value = b.body || "";
+    document.getElementById("sdk-blk-cta").value = b.cta_text || "";
+    document.getElementById("sdk-blk-action").value = b.action_type || "none";
+    document.getElementById("sdk-blk-url").value = b.action_target || "";
+    document.getElementById("sdk-blk-enabled").checked = b.enabled !== false;
+    syncSdkBlockPreview();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  var sdkBlockForm = document.getElementById("sdk-block-form");
+  if (sdkBlockForm) {
+    sdkBlockForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var title = document.getElementById("sdk-blk-title").value.trim();
+      var body = document.getElementById("sdk-blk-body").value.trim();
+      if (!title && !body) {
+        showToast("Заполните заголовок или описание блока", "error");
+        return;
+      }
+      var editIdx = parseInt(document.getElementById("sdk-blk-edit-idx").value, 10);
+      var existing = editIdx >= 0 ? state.sdkDraft.dynamic_blocks[editIdx] : null;
+      var blockObj = {
+        id: existing ? existing.id : ("blk_" + Date.now().toString(36)),
+        placement: document.getElementById("sdk-blk-placement").value || "main",
+        badge: document.getElementById("sdk-blk-badge").value.trim(),
+        title: title,
+        body: body,
+        cta_text: document.getElementById("sdk-blk-cta").value.trim(),
+        action_type: document.getElementById("sdk-blk-action").value || "none",
+        action_target: document.getElementById("sdk-blk-url").value.trim(),
+        accent: document.getElementById("sdk-blk-accent").value || "orange",
+        fox_pose: document.getElementById("sdk-blk-pose").value || "happy",
+        enabled: document.getElementById("sdk-blk-enabled").checked,
+        order: parseInt(document.getElementById("sdk-blk-order").value, 10) || 0
+      };
+      if (editIdx >= 0 && state.sdkDraft.dynamic_blocks[editIdx]) {
+        state.sdkDraft.dynamic_blocks[editIdx] = blockObj;
+        showToast("Блок обновлён. Нажмите «Опубликовать в приложение».", "success");
+      } else {
+        state.sdkDraft.dynamic_blocks.push(blockObj);
+        showToast("Блок добавлен. Нажмите «Опубликовать в приложение».", "success");
+      }
+      state.sdkDraft.dynamic_blocks.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+      setSdkDirty(true);
+      resetSdkBlockForm();
+      renderSdkAllPanels();
+    });
+  }
+
+  function renderSdkBlocksList() {
+    var listEl = document.getElementById("sdk-blocks-list");
+    var emptyEl = document.getElementById("sdk-blocks-empty");
+    var metaEl = document.getElementById("sdk-blocks-list-meta");
+    if (!listEl) return;
+    listEl.textContent = "";
+    var blocks = state.sdkDraft.dynamic_blocks || [];
+    if (metaEl) metaEl.textContent = "Всего: " + blocks.length;
+
+    if (!blocks.length) {
+      if (emptyEl) emptyEl.removeAttribute("hidden");
+      return;
+    }
+    if (emptyEl) emptyEl.setAttribute("hidden", "");
+
+    blocks.forEach(function (b, idx) {
+      var row = document.createElement("div");
+      row.className = "sdk-block-row";
+
+      var info = document.createElement("div");
+      info.className = "sdk-block-info";
+
+      var meta = document.createElement("div");
+      meta.className = "sdk-block-meta";
+
+      var st = document.createElement("span");
+      st.className = "status-cell " + (b.enabled !== false ? "status-active" : "status-draft");
+      st.textContent = b.enabled !== false ? "Активен" : "Выключен";
+      meta.appendChild(st);
+
+      var place = document.createElement("span");
+      place.textContent = b.placement === "store" ? "Экран: Магазин" : "Экран: Главная";
+      meta.appendChild(place);
+
+      var act = document.createElement("span");
+      act.textContent = "Действие: " + (BLOCK_ACTION_LABELS[b.action_type] || b.action_type);
+      meta.appendChild(act);
+
+      var ord = document.createElement("span");
+      ord.className = "tabular";
+      ord.textContent = "Порядок: " + (b.order != null ? b.order : idx);
+      meta.appendChild(ord);
+      info.appendChild(meta);
+
+      var t = document.createElement("span");
+      t.className = "sdk-block-title";
+      t.textContent = (b.badge ? "[" + b.badge + "] " : "") + (b.title || "(без заголовка)");
+      info.appendChild(t);
+
+      if (b.body) {
+        var bd = document.createElement("span");
+        bd.className = "sdk-block-body";
+        bd.textContent = b.body;
+        info.appendChild(bd);
+      }
+
+      var acts = document.createElement("div");
+      acts.className = "row-actions";
+
+      var toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "row-action-btn " + (b.enabled !== false ? "is-warn" : "is-ok");
+      toggleBtn.textContent = b.enabled !== false ? "Выключить" : "Включить";
+      toggleBtn.addEventListener("click", function () {
+        b.enabled = b.enabled === false;
+        setSdkDirty(true);
+        renderSdkAllPanels();
+      });
+      acts.appendChild(toggleBtn);
+
+      var editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "row-action-btn";
+      editBtn.textContent = "Изменить";
+      editBtn.addEventListener("click", function () {
+        loadSdkBlockIntoForm(idx);
+      });
+      acts.appendChild(editBtn);
+
+      var delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "row-action-btn is-danger";
+      delBtn.textContent = "Удалить";
+      delBtn.addEventListener("click", function () {
+        state.sdkDraft.dynamic_blocks.splice(idx, 1);
+        setSdkDirty(true);
+        renderSdkAllPanels();
+      });
+      acts.appendChild(delBtn);
+
+      row.appendChild(info);
+      row.appendChild(acts);
+      listEl.appendChild(row);
+    });
+  }
+
+  function renderSdkStringsPanel() {
+    var knownWrap = document.getElementById("sdk-known-strings");
+    var customWrap = document.getElementById("sdk-custom-strings-list");
+    var emptyEl = document.getElementById("sdk-custom-strings-empty");
+    var map = state.sdkDraft.remote_strings || {};
+    var knownKeys = {};
+
+    if (knownWrap) {
+      knownWrap.textContent = "";
+      KNOWN_REMOTE_STRINGS.forEach(function (item) {
+        knownKeys[item.key] = true;
+        var card = document.createElement("div");
+        card.className = "sdk-string-card";
+
+        var lbl = document.createElement("label");
+        lbl.textContent = item.label;
+        card.appendChild(lbl);
+
+        var code = document.createElement("code");
+        code.textContent = item.key;
+        card.appendChild(code);
+
+        var inp = document.createElement("input");
+        inp.type = "text";
+        inp.maxLength = 600;
+        inp.placeholder = item.placeholder;
+        inp.value = map[item.key] || "";
+        inp.addEventListener("input", function () {
+          var v = inp.value.trim();
+          if (v) state.sdkDraft.remote_strings[item.key] = v;
+          else delete state.sdkDraft.remote_strings[item.key];
+          setSdkDirty(true);
+        });
+        card.appendChild(inp);
+        knownWrap.appendChild(card);
+      });
+    }
+
+    if (customWrap) {
+      customWrap.textContent = "";
+      var customKeys = Object.keys(map).filter(function (k) { return !knownKeys[k]; }).sort();
+      if (!customKeys.length) {
+        if (emptyEl) emptyEl.removeAttribute("hidden");
+      } else {
+        if (emptyEl) emptyEl.setAttribute("hidden", "");
+        customKeys.forEach(function (k) {
+          var row = document.createElement("div");
+          row.className = "sdk-kv-item";
+          var code = document.createElement("code");
+          code.textContent = k;
+          var inp = document.createElement("input");
+          inp.type = "text";
+          inp.value = map[k] || "";
+          inp.addEventListener("input", function () {
+            state.sdkDraft.remote_strings[k] = inp.value;
+            setSdkDirty(true);
+          });
+          var del = document.createElement("button");
+          del.type = "button";
+          del.className = "row-action-btn is-danger";
+          del.textContent = "Удалить";
+          del.addEventListener("click", function () {
+            delete state.sdkDraft.remote_strings[k];
+            setSdkDirty(true);
+            renderSdkStringsPanel();
+          });
+          row.appendChild(code);
+          row.appendChild(inp);
+          row.appendChild(del);
+          customWrap.appendChild(row);
+        });
+      }
+    }
+  }
+
+  var sdkAddStrBtn = document.getElementById("sdk-add-str-btn");
+  if (sdkAddStrBtn) {
+    sdkAddStrBtn.addEventListener("click", function () {
+      var kInp = document.getElementById("sdk-custom-str-key");
+      var vInp = document.getElementById("sdk-custom-str-val");
+      var k = (kInp ? kInp.value : "").trim();
+      var v = (vInp ? vInp.value : "").trim();
+      if (!k) {
+        showToast("Введите ключ строки", "error");
+        return;
+      }
+      state.sdkDraft.remote_strings[k] = v;
+      if (kInp) kInp.value = "";
+      if (vInp) vInp.value = "";
+      setSdkDirty(true);
+      renderSdkStringsPanel();
+    });
+  }
+
+  function renderSdkEconomyAndFlagsPanel() {
+    var econ = state.sdkDraft.economy_rules || {};
+    var freezeInp = document.getElementById("sdk-econ-freeze");
+    var multInp = document.getElementById("sdk-econ-mult");
+    var bonusInp = document.getElementById("sdk-econ-bonus");
+    if (freezeInp) freezeInp.value = String(econ.freeze_price != null ? econ.freeze_price : 200);
+    if (multInp) multInp.value = String(econ.coins_multiplier != null ? econ.coins_multiplier : 1.0);
+    if (bonusInp) bonusInp.value = String(econ.workout_bonus_coins != null ? econ.workout_bonus_coins : 0);
+
+    var skinsGrid = document.getElementById("sdk-skins-prices-grid");
+    if (skinsGrid) {
+      skinsGrid.textContent = "";
+      var prices = econ.skin_prices || {};
+      Object.keys(DEFAULT_SKIN_PRICES).forEach(function (skinId) {
+        var card = document.createElement("div");
+        card.className = "sdk-skin-price-card";
+        var lbl = document.createElement("span");
+        lbl.textContent = SKIN_LABELS[skinId] || skinId;
+        var inp = document.createElement("input");
+        inp.type = "number";
+        inp.min = "0";
+        inp.max = "100000";
+        inp.className = "tabular";
+        inp.value = String(prices[skinId] != null ? prices[skinId] : DEFAULT_SKIN_PRICES[skinId]);
+        inp.addEventListener("input", function () {
+          state.sdkDraft.economy_rules.skin_prices[skinId] = Math.max(0, parseInt(inp.value, 10) || 0);
+          setSdkDirty(true);
+        });
+        card.appendChild(lbl);
+        card.appendChild(inp);
+        skinsGrid.appendChild(card);
+      });
+    }
+
+    var flagsWrap = document.getElementById("sdk-flags-list");
+    if (flagsWrap) {
+      flagsWrap.textContent = "";
+      var flags = state.sdkDraft.feature_flags || {};
+      var knownFlagKeys = {};
+
+      KNOWN_FEATURE_FLAGS.forEach(function (f) {
+        knownFlagKeys[f.key] = true;
+        var row = document.createElement("label");
+        row.className = "switch-row";
+        var copy = document.createElement("span");
+        copy.className = "switch-copy";
+        var st = document.createElement("strong");
+        st.textContent = f.title;
+        var sp = document.createElement("span");
+        sp.textContent = f.desc + " (" + f.key + ")";
+        copy.appendChild(st);
+        copy.appendChild(sp);
+
+        var chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.className = "switch-input";
+        chk.checked = flags[f.key] !== false;
+        chk.addEventListener("change", function () {
+          state.sdkDraft.feature_flags[f.key] = chk.checked;
+          setSdkDirty(true);
+        });
+
+        row.appendChild(copy);
+        row.appendChild(chk);
+        flagsWrap.appendChild(row);
+      });
+
+      Object.keys(flags).filter(function (k) { return !knownFlagKeys[k]; }).sort().forEach(function (k) {
+        var row = document.createElement("label");
+        row.className = "switch-row";
+        var copy = document.createElement("span");
+        copy.className = "switch-copy";
+        var st = document.createElement("strong");
+        st.textContent = k;
+        var sp = document.createElement("span");
+        sp.textContent = "Пользовательский флаг SDK";
+        copy.appendChild(st);
+        copy.appendChild(sp);
+
+        var chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.className = "switch-input";
+        chk.checked = Boolean(flags[k]);
+        chk.addEventListener("change", function () {
+          state.sdkDraft.feature_flags[k] = chk.checked;
+          setSdkDirty(true);
+        });
+        row.appendChild(copy);
+        row.appendChild(chk);
+        flagsWrap.appendChild(row);
+      });
+    }
+  }
+
+  ["sdk-econ-freeze", "sdk-econ-mult", "sdk-econ-bonus"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("input", function () {
+      if (id === "sdk-econ-freeze") {
+        state.sdkDraft.economy_rules.freeze_price = Math.max(0, parseInt(el.value, 10) || 0);
+      } else if (id === "sdk-econ-mult") {
+        state.sdkDraft.economy_rules.coins_multiplier = Math.max(0.1, Math.min(10, parseFloat(el.value) || 1));
+      } else if (id === "sdk-econ-bonus") {
+        state.sdkDraft.economy_rules.workout_bonus_coins = Math.max(0, parseInt(el.value, 10) || 0);
+      }
+      setSdkDirty(true);
+    });
+  });
+
+  document.querySelectorAll("#sdk-mult-presets .preset-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var val = parseFloat(btn.getAttribute("data-mult") || "1") || 1;
+      state.sdkDraft.economy_rules.coins_multiplier = val;
+      var inp = document.getElementById("sdk-econ-mult");
+      if (inp) inp.value = String(val);
+      setSdkDirty(true);
+    });
+  });
+
+  var sdkSaleBtn = document.getElementById("sdk-skins-sale-btn");
+  if (sdkSaleBtn) {
+    sdkSaleBtn.addEventListener("click", function () {
+      Object.keys(DEFAULT_SKIN_PRICES).forEach(function (k) {
+        state.sdkDraft.economy_rules.skin_prices[k] = Math.round((DEFAULT_SKIN_PRICES[k] * 0.7) / 50) * 50;
+      });
+      setSdkDirty(true);
+      renderSdkEconomyAndFlagsPanel();
+      showToast("Применена скидка -30% на скины. Нажмите «Опубликовать».", "success");
+    });
+  }
+
+  var sdkResetSkinsBtn = document.getElementById("sdk-skins-reset-btn");
+  if (sdkResetSkinsBtn) {
+    sdkResetSkinsBtn.addEventListener("click", function () {
+      state.sdkDraft.economy_rules.skin_prices = Object.assign({}, DEFAULT_SKIN_PRICES);
+      setSdkDirty(true);
+      renderSdkEconomyAndFlagsPanel();
+    });
+  }
+
+  var sdkAddFlagBtn = document.getElementById("sdk-add-flag-btn");
+  if (sdkAddFlagBtn) {
+    sdkAddFlagBtn.addEventListener("click", function () {
+      var inp = document.getElementById("sdk-new-flag-key");
+      var k = (inp ? inp.value : "").trim();
+      if (!k) {
+        showToast("Введите имя флага", "error");
+        return;
+      }
+      state.sdkDraft.feature_flags[k] = true;
+      if (inp) inp.value = "";
+      setSdkDirty(true);
+      renderSdkEconomyAndFlagsPanel();
+    });
+  }
+
+  function syncSdkJsonEditor() {
+    var ed = document.getElementById("sdk-json-editor");
+    var err = document.getElementById("sdk-json-error");
+    if (!ed) return;
+    ed.value = JSON.stringify(state.sdkDraft, null, 2);
+    if (err) err.setAttribute("hidden", "");
+  }
+
+  function parseSdkJsonEditor() {
+    var ed = document.getElementById("sdk-json-editor");
+    var err = document.getElementById("sdk-json-error");
+    if (!ed) return null;
+    try {
+      var parsed = JSON.parse(ed.value);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Корневой элемент должен быть JSON-объектом");
+      }
+      if (err) err.setAttribute("hidden", "");
+      return parsed;
+    } catch (e) {
+      if (err) {
+        err.textContent = "Ошибка JSON: " + e.message;
+        err.removeAttribute("hidden");
+      }
+      return null;
+    }
+  }
+
+  var sdkJsonFormatBtn = document.getElementById("sdk-json-format-btn");
+  if (sdkJsonFormatBtn) {
+    sdkJsonFormatBtn.addEventListener("click", function () {
+      var parsed = parseSdkJsonEditor();
+      if (!parsed) return;
+      document.getElementById("sdk-json-editor").value = JSON.stringify(parsed, null, 2);
+      showToast("JSON отформатирован", "success");
+    });
+  }
+
+  var sdkJsonCopyBtn = document.getElementById("sdk-json-copy-btn");
+  if (sdkJsonCopyBtn) {
+    sdkJsonCopyBtn.addEventListener("click", function () {
+      var ed = document.getElementById("sdk-json-editor");
+      if (!ed) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(ed.value).then(function () {
+          showToast("JSON скопирован в буфер", "success");
+        });
+      }
+    });
+  }
+
+  var sdkJsonApplyBtn = document.getElementById("sdk-json-apply-btn");
+  if (sdkJsonApplyBtn) {
+    sdkJsonApplyBtn.addEventListener("click", function () {
+      var parsed = parseSdkJsonEditor();
+      if (!parsed) return;
+      hydrateSdkDraftFromConfig(parsed);
+      setSdkDirty(true);
+      showToast("JSON применён в конструктор. Нажмите «Опубликовать в приложение».", "success");
+    });
+  }
+
+  var sdkPublishBtn = document.getElementById("sdk-publish-btn");
+  if (sdkPublishBtn) {
+    sdkPublishBtn.addEventListener("click", function () {
+      if (state.sdkSubTab === "json") {
+        var parsed = parseSdkJsonEditor();
+        if (!parsed) {
+          showToast("Исправьте синтаксическую ошибку в JSON перед публикацией", "error");
+          return;
+        }
+        hydrateSdkDraftFromConfig(parsed);
+      }
+
+      sdkPublishBtn.disabled = true;
+      sdkPublishBtn.textContent = "Публикация...";
+      apiCall("admin_save_config", {
+        config: {
+          remote_strings: state.sdkDraft.remote_strings,
+          feature_flags: state.sdkDraft.feature_flags,
+          economy_rules: state.sdkDraft.economy_rules,
+          dynamic_blocks: state.sdkDraft.dynamic_blocks
+        }
+      })
+        .then(function (data) {
+          state.config = data.config;
+          fillConfigForm(data.config);
+          showToast("Конфигурация LiveOps SDK опубликована на все устройства!", "success");
+          return loadOverview();
+        })
+        .catch(function (err) {
+          showToast(err.message || "Не удалось опубликовать SDK", "error");
+        })
+        .finally(function () {
+          sdkPublishBtn.disabled = false;
+          sdkPublishBtn.textContent = "Опубликовать в приложение";
         });
     });
   }
@@ -1638,8 +2588,8 @@
     document.getElementById("cfg-maintenance-message").value = cfg.maintenance_message || "";
     document.getElementById("cfg-registration-enabled").checked = Boolean(cfg.registration_enabled);
     document.getElementById("cfg-min-version-code").value = String(cfg.min_version_code || 28);
-    document.getElementById("cfg-latest-version-code").value = String(cfg.latest_version_code || 31);
-    document.getElementById("cfg-latest-version-name").value = cfg.latest_version_name || "2.7.10";
+    document.getElementById("cfg-latest-version-code").value = String(cfg.latest_version_code || 33);
+    document.getElementById("cfg-latest-version-name").value = cfg.latest_version_name || "2.7.12";
     document.getElementById("cfg-rustore-url").value = cfg.rustore_url || "";
     document.getElementById("cfg-ads-enabled").checked = Boolean(cfg.ads_enabled);
     document.getElementById("cfg-interstitial-enabled").checked = Boolean(cfg.interstitial_enabled);
@@ -1654,6 +2604,7 @@
     if (updLabel) {
       updLabel.textContent = cfg.updated_at ? "Последнее сохранение: " + formatDateTime(cfg.updated_at) : "Используются базовые значения";
     }
+    hydrateSdkDraftFromConfig(cfg);
   }
 
   var configForm = document.getElementById("config-form");
@@ -1671,8 +2622,8 @@
         maintenance_message: document.getElementById("cfg-maintenance-message").value.trim(),
         registration_enabled: document.getElementById("cfg-registration-enabled").checked,
         min_version_code: parseInt(document.getElementById("cfg-min-version-code").value, 10) || 28,
-        latest_version_code: parseInt(document.getElementById("cfg-latest-version-code").value, 10) || 31,
-        latest_version_name: document.getElementById("cfg-latest-version-name").value.trim() || "2.7.10",
+        latest_version_code: parseInt(document.getElementById("cfg-latest-version-code").value, 10) || 33,
+        latest_version_name: document.getElementById("cfg-latest-version-name").value.trim() || "2.7.12",
         rustore_url: document.getElementById("cfg-rustore-url").value.trim(),
         ads_enabled: document.getElementById("cfg-ads-enabled").checked,
         interstitial_enabled: document.getElementById("cfg-interstitial-enabled").checked,
