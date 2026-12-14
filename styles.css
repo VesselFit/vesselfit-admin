@@ -1765,6 +1765,13 @@ button {
   align-items: start;
 }
 
+.grants-studio-grid > *,
+.sdk-blocks-grid > *,
+.sdk-econ-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .grants-studio-form,
 .sdk-form-stack {
   display: flex;
@@ -2211,6 +2218,21 @@ button {
   .sdk-skins-grid,
   .bundle-presets {
     grid-template-columns: 1fr;
+  }
+  .panel-head {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .panel-head .row-actions,
+  .sdk-topbar .segmented-bar,
+  #studio-grant-target-tabs {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .sdk-topbar .seg-tab,
+  #studio-grant-target-tabs .seg-tab {
+    white-space: normal;
+    line-height: 1.25;
   }
   .sdk-block-row {
     flex-direction: column;
