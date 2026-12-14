@@ -18,7 +18,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=120">
+  <link rel="stylesheet" href="./styles.css?v=130">
 </head>
 <body>
   <!-- Экран входа администратора -->
@@ -129,6 +129,28 @@
           <span class="nav-count tabular" id="nav-users-count">0</span>
         </button>
 
+        <button type="button" class="nav-item" data-view="grants">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="20 12 20 22 4 22 4 12"></polyline>
+            <rect x="2" y="7" width="20" height="5" rx="1"></rect>
+            <line x1="12" y1="22" x2="12" y2="7"></line>
+            <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path>
+            <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path>
+          </svg>
+          <span class="nav-label">Выдача наград</span>
+          <span class="nav-count tabular" id="nav-grants-count">0</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="sdk">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="16 18 22 12 16 6"></polyline>
+            <polyline points="8 6 2 12 8 18"></polyline>
+            <line x1="14" y1="4" x2="10" y2="20"></line>
+          </svg>
+          <span class="nav-label">LiveOps SDK и UI</span>
+          <span class="nav-count tabular" id="nav-sdk-blocks-count">0</span>
+        </button>
+
         <button type="button" class="nav-item" data-view="news">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"></path>
@@ -212,6 +234,7 @@
 
         <div class="topbar-right">
           <span class="sync-time tabular" id="last-sync-time">Обновление...</span>
+          <button type="button" class="tactile-btn tactile-btn-sm" id="topbar-quick-grant-btn" data-jump="grants">+ Выдать</button>
           <button type="button" class="secondary-btn" id="refresh-btn">Обновить</button>
         </div>
       </header>
@@ -250,6 +273,29 @@
               <strong class="kpi-value tabular" id="kpi-food-scans">0</strong>
               <span class="kpi-sub tabular" id="kpi-news-summary">Сегодня: 0 · Новостей: 0</span>
             </div>
+          </div>
+
+          <div class="quick-actions-grid" aria-label="Быстрые действия LiveOps">
+            <button type="button" class="quick-action-card" data-jump="grants">
+              <span class="qa-badge is-orange">Награды</span>
+              <strong>Выдать монеты, XP или скин</strong>
+              <span>Подарок одному пользователю или массовая акция всем</span>
+            </button>
+            <button type="button" class="quick-action-card" data-jump="sdk" data-sdk-tab="blocks">
+              <span class="qa-badge is-blue">SDUI</span>
+              <strong>Добавить UI-блок в приложение</strong>
+              <span>Новая карточка на Главной или в Магазине без обновления APK</span>
+            </button>
+            <button type="button" class="quick-action-card" data-jump="sdk" data-sdk-tab="strings">
+              <span class="qa-badge is-green">Строки и цены</span>
+              <strong>Изменить тексты и экономику</strong>
+              <span>Множитель монет x2, скидки на скины, цена заморозки и фразы</span>
+            </button>
+            <button type="button" class="quick-action-card" data-jump="notifications">
+              <span class="qa-badge is-gold">Push</span>
+              <strong>Отправить уведомление</strong>
+              <span>Сообщение от Флинта в шторку Android и Центр уведомлений</span>
+            </button>
           </div>
 
           <div class="overview-grid">
@@ -400,6 +446,404 @@
             </div>
             <p class="table-empty-note" id="grants-empty" style="padding: 0 22px 18px;" hidden>Выданных наград пока нет. Нажмите «Монеты» напротив пользователя или «Подарок всем».</p>
           </section>
+        </section>
+
+        <!-- Раздел 2.5: Выдача наград и подарков -->
+        <section class="view-section" id="view-grants" aria-label="Выдача наград" hidden>
+          <div class="grants-studio-grid">
+            <form class="panel grants-studio-form" id="studio-grant-form">
+              <div class="panel-head">
+                <h2>Выдать награду пользователю</h2>
+                <span class="panel-meta">Подарок с распаковкой в VesselFit</span>
+              </div>
+
+              <div class="field-group">
+                <label>Кому выдать</label>
+                <div class="segmented-bar segmented-bar-compact" role="tablist" id="studio-grant-target-tabs">
+                  <button type="button" class="seg-tab is-active" role="tab" aria-selected="true" data-grant-mode="user">Конкретному пользователю</button>
+                  <button type="button" class="seg-tab" role="tab" aria-selected="false" data-grant-mode="all">Всем пользователям</button>
+                </div>
+              </div>
+
+              <div class="field-group" id="studio-grant-email-wrap">
+                <label for="studio-grant-email">Пользователь (email)</label>
+                <input type="text" id="studio-grant-email" list="studio-grant-users-datalist" placeholder="Начните вводить email или имя пользователя">
+                <datalist id="studio-grant-users-datalist"></datalist>
+                <p class="field-hint tabular" id="studio-grant-user-hint">Выберите аккаунт из списка — покажем его текущий баланс и стрик.</p>
+              </div>
+
+              <div class="field-group">
+                <label>Готовые наборы в 1 клик</label>
+                <div class="bundle-presets" id="studio-grant-bundles">
+                  <button type="button" class="bundle-btn" data-bundle="starter">
+                    <strong>Стартовый</strong>
+                    <span>+200 монет</span>
+                  </button>
+                  <button type="button" class="bundle-btn" data-bundle="rescue">
+                    <strong>Спасение стрика</strong>
+                    <span>+1 заморозка · +100</span>
+                  </button>
+                  <button type="button" class="bundle-btn" data-bundle="compensation">
+                    <strong>Компенсация</strong>
+                    <span>+500 · +1 зам · +150 XP</span>
+                  </button>
+                  <button type="button" class="bundle-btn" data-bundle="vip">
+                    <strong>VIP-подарок</strong>
+                    <span>+1000 · +500 XP · Скин</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="field-grid-4">
+                <div class="field-group">
+                  <label for="studio-grant-coins">Монеты (+/-)</label>
+                  <input type="number" id="studio-grant-coins" value="200" min="-100000" max="100000">
+                </div>
+                <div class="field-group">
+                  <label for="studio-grant-streak">Стрик (дн)</label>
+                  <input type="number" id="studio-grant-streak" value="0" min="-30" max="365">
+                </div>
+                <div class="field-group">
+                  <label for="studio-grant-freezes">Заморозки</label>
+                  <input type="number" id="studio-grant-freezes" value="0" min="0" max="10">
+                </div>
+                <div class="field-group">
+                  <label for="studio-grant-xp">Опыт (XP)</label>
+                  <input type="number" id="studio-grant-xp" value="0" min="0" max="100000">
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="studio-grant-skin">Подарить скин Флинта (необязательно)</label>
+                <select id="studio-grant-skin">
+                  <option value="">Без скина</option>
+                  <option value="fox_skin1">Флинт-Каратист (fox_skin1)</option>
+                  <option value="fox_skin2">Флинт-Космонавт (fox_skin2)</option>
+                  <option value="fox_skin3">Флинт-Отпускник (fox_skin3)</option>
+                  <option value="fox_skin4">Флинт — Дед Мороз (fox_skin4)</option>
+                  <option value="fox_skin5">Флинт-Лыжник (fox_skin5)</option>
+                  <option value="fox_skin6">Супер-Флинт (fox_skin6)</option>
+                  <option value="fox_hardcore_skin">Ультра-Флинт — эксклюзив (fox_hardcore_skin)</option>
+                </select>
+              </div>
+
+              <div class="field-group">
+                <label for="studio-grant-reason">Сообщение от Флинта в коробке подарка</label>
+                <input type="text" id="studio-grant-reason" maxlength="220" value="Подарок от команды VesselFit!" placeholder="Например: Спасибо за активность и отличную форму!">
+              </div>
+
+              <div class="modal-actions">
+                <button type="button" class="secondary-btn" id="studio-grant-reset-btn">Сбросить</button>
+                <button type="submit" class="tactile-btn tactile-btn-sm" id="studio-grant-submit-btn">Отправить подарок</button>
+              </div>
+            </form>
+
+            <section class="panel gift-preview-panel" aria-label="Предпросмотр подарка">
+              <div class="panel-head">
+                <h2>Предпросмотр подарка</h2>
+                <span class="panel-meta">Экран распаковки</span>
+              </div>
+              <div class="gift-preview-card">
+                <img src="./assets/fox_splash_hd.webp" alt="" width="68" height="68" class="gift-preview-fox">
+                <span class="gift-preview-eyebrow">Подарок от команды</span>
+                <strong class="gift-preview-title">Подарок от VesselFit</strong>
+                <div class="gift-preview-pills" id="studio-grant-preview-pills"></div>
+                <p class="gift-preview-msg" id="studio-grant-preview-msg">Подарок от команды VesselFit!</p>
+                <span class="gift-preview-target" id="studio-grant-preview-target">Получатель: не выбран</span>
+              </div>
+              <p class="notif-preview-hint">
+                Подарок зачисляется с защитой от двойного списания и появляется у пользователя с анимацией распаковки коробки при следующем открытии приложения (или сразу, если приложение открыто).
+              </p>
+            </section>
+          </div>
+
+          <section class="panel panel-flush grants-panel" aria-label="Полная история выдач">
+            <div class="grants-panel-head">
+              <h2>История всех выдач</h2>
+              <span class="panel-meta tabular" id="studio-grants-total-meta">Всего: 0</span>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Дата</th>
+                    <th>Пользователь</th>
+                    <th>Содержимое подарка</th>
+                    <th>Сообщение</th>
+                    <th>Статус доставки</th>
+                  </tr>
+                </thead>
+                <tbody id="studio-grants-table-body"></tbody>
+              </table>
+            </div>
+            <p class="table-empty-note" id="studio-grants-empty" style="padding: 0 22px 18px;" hidden>Выдач пока нет. Создайте первый подарок через форму выше.</p>
+          </section>
+        </section>
+
+        <!-- Раздел 2.8: LiveOps SDK и Конструктор UI -->
+        <section class="view-section" id="view-sdk" aria-label="LiveOps SDK и UI" hidden>
+          <div class="sdk-topbar">
+            <div class="segmented-bar" role="tablist" aria-label="Модули LiveOps SDK" id="sdk-subtabs">
+              <button type="button" class="seg-tab is-active" role="tab" aria-selected="true" data-sdk-panel="blocks">UI-блоки (SDUI)</button>
+              <button type="button" class="seg-tab" role="tab" aria-selected="false" data-sdk-panel="strings">Тексты и строки</button>
+              <button type="button" class="seg-tab" role="tab" aria-selected="false" data-sdk-panel="economy">Экономика и флаги</button>
+              <button type="button" class="seg-tab" role="tab" aria-selected="false" data-sdk-panel="json">JSON-код SDK</button>
+            </div>
+
+            <div class="sdk-topbar-actions">
+              <span class="sdk-dirty-pill" id="sdk-dirty-badge" hidden>Есть несохранённые правки</span>
+              <button type="button" class="tactile-btn tactile-btn-sm" id="sdk-publish-btn">Опубликовать в приложение</button>
+            </div>
+          </div>
+
+          <!-- Подвкладка 1: Динамические UI-блоки (SDUI) -->
+          <div class="sdk-panel" id="sdk-panel-blocks">
+            <div class="sdk-blocks-grid">
+              <section class="panel" aria-label="Конструктор SDUI-блока">
+                <div class="panel-head">
+                  <h2 id="sdk-block-form-title">Новый UI-блок</h2>
+                  <button type="button" class="text-link-btn" id="sdk-block-new-btn">+ Очистить форму</button>
+                </div>
+
+                <form id="sdk-block-form" class="sdk-form-stack">
+                  <input type="hidden" id="sdk-blk-edit-idx" value="-1">
+                  <div class="field-grid-3">
+                    <div class="field-group">
+                      <label for="sdk-blk-placement">Экран показа</label>
+                      <select id="sdk-blk-placement">
+                        <option value="main">Главная (MainScreen)</option>
+                        <option value="store">Магазин (StoreScreen)</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="sdk-blk-accent">Цвет акцента</label>
+                      <select id="sdk-blk-accent">
+                        <option value="orange">Оранжевый (VesselFit)</option>
+                        <option value="blue">Синий</option>
+                        <option value="green">Зелёный</option>
+                        <option value="gold">Золотой</option>
+                      </select>
+                    </div>
+                    <div class="field-group">
+                      <label for="sdk-blk-pose">Флинт на карточке</label>
+                      <select id="sdk-blk-pose">
+                        <option value="happy">Радостный</option>
+                        <option value="thumbsup">Палец вверх</option>
+                        <option value="point">Указывает</option>
+                        <option value="idea">Идея</option>
+                        <option value="notes">С блокнотом</option>
+                        <option value="none">Без маскота</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="field-grid-2">
+                    <div class="field-group">
+                      <label for="sdk-blk-badge">Плашка (бейдж)</label>
+                      <input type="text" id="sdk-blk-badge" maxlength="40" placeholder="Например: x2 монет · Акция">
+                    </div>
+                    <div class="field-group">
+                      <label for="sdk-blk-order">Порядок (0–100)</label>
+                      <input type="number" id="sdk-blk-order" min="0" max="100" value="1">
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="sdk-blk-title">Заголовок карточки</label>
+                    <input type="text" id="sdk-blk-title" maxlength="120" placeholder="Например: Выходные двойных монет!" required>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="sdk-blk-body">Описание карточки</label>
+                    <textarea id="sdk-blk-body" rows="3" maxlength="400" placeholder="Короткий текст, который увидит пользователь на экране."></textarea>
+                  </div>
+
+                  <div class="field-grid-2">
+                    <div class="field-group">
+                      <label for="sdk-blk-cta">Текст кнопки (опционально)</label>
+                      <input type="text" id="sdk-blk-cta" maxlength="50" placeholder="Например: Открыть магазин">
+                    </div>
+                    <div class="field-group">
+                      <label for="sdk-blk-action">Действие при нажатии</label>
+                      <select id="sdk-blk-action">
+                        <option value="open_store">Открыть Магазин</option>
+                        <option value="open_workout">Открыть Тренировки</option>
+                        <option value="open_food">Открыть Еду / План</option>
+                        <option value="open_chat">Открыть Чат с ИИ</option>
+                        <option value="open_notifications">Открыть Уведомления</option>
+                        <option value="open_url">Открыть внешнюю ссылку</option>
+                        <option value="none">Без действия (инфо-карточка)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="field-group" id="sdk-blk-url-wrap" hidden>
+                    <label for="sdk-blk-url">Ссылка (https://...)</label>
+                    <input type="url" id="sdk-blk-url" maxlength="500" placeholder="https://vesselfit.github.io/news.html">
+                  </div>
+
+                  <label class="switch-row" for="sdk-blk-enabled">
+                    <span class="switch-copy">
+                      <strong>Показывать пользователям</strong>
+                      <span>Выключенный блок сохраняется как черновик и не рендерится в приложении.</span>
+                    </span>
+                    <input type="checkbox" class="switch-input" id="sdk-blk-enabled" checked>
+                  </label>
+
+                  <div class="modal-actions">
+                    <button type="submit" class="tactile-btn tactile-btn-sm" id="sdk-blk-save-btn">Добавить блок в список</button>
+                  </div>
+                </form>
+              </section>
+
+              <section class="panel" aria-label="Предпросмотр SDUI-карточки">
+                <div class="panel-head">
+                  <h2>Живой предпросмотр</h2>
+                  <span class="panel-meta" id="sdk-preview-placement">Главная</span>
+                </div>
+
+                <div class="sdui-phone-frame">
+                  <div class="sdui-preview-card is-orange" id="sdk-live-card">
+                    <div class="sdui-preview-top">
+                      <div class="sdui-preview-copy">
+                        <span class="sdui-preview-badge" id="sdk-prev-badge">x2 монет</span>
+                        <strong id="sdk-prev-title">Выходные двойных монет!</strong>
+                        <p id="sdk-prev-body">Все тренировки приносят в 2 раза больше монет Флинта. Успей забрать скин!</p>
+                      </div>
+                      <img id="sdk-prev-fox" src="./assets/fox_splash_hd.webp" alt="" width="58" height="58">
+                    </div>
+                    <button type="button" class="sdui-preview-cta" id="sdk-prev-cta">Открыть магазин</button>
+                  </div>
+                </div>
+
+                <p class="notif-preview-hint">
+                  На Android-устройстве блок рендерится нативными Jetpack Compose компонентами <code>TactileCard</code> + <code>TactileButton</code> с учётом выбранной темы (Светлая / OLED Тёмная) и текущего скина Флинта.
+                </p>
+              </section>
+            </div>
+
+            <section class="panel panel-flush grants-panel" aria-label="Список динамических блоков">
+              <div class="grants-panel-head">
+                <h2>Активные и черновые UI-блоки</h2>
+                <span class="panel-meta tabular" id="sdk-blocks-list-meta">Всего: 0</span>
+              </div>
+              <div class="sdk-blocks-list" id="sdk-blocks-list"></div>
+              <div class="empty-block" id="sdk-blocks-empty" hidden>
+                <img src="./assets/fox_notes.webp" alt="" width="104" height="104">
+                <h2>Динамических блоков пока нет</h2>
+                <p>Создайте первую карточку выше и нажмите «Опубликовать в приложение» — она появится у пользователей без обновления APK.</p>
+              </div>
+            </section>
+          </div>
+
+          <!-- Подвкладка 2: Удалённые тексты и строки (Remote Strings) -->
+          <div class="sdk-panel" id="sdk-panel-strings" hidden>
+            <section class="panel">
+              <div class="panel-head">
+                <h2>Быстрая замена системных строк приложения</h2>
+                <span class="panel-meta">Оставьте пустым, чтобы вернуть стандартный текст</span>
+              </div>
+              <div class="sdk-strings-grid" id="sdk-known-strings"></div>
+            </section>
+
+            <section class="panel" style="margin-top: 18px;">
+              <div class="panel-head">
+                <h2>Свои ключи строк (Remote Strings)</h2>
+                <span class="panel-meta">Произвольные пары ключ → текст для SDK</span>
+              </div>
+
+              <div class="sdk-add-kv-row">
+                <input type="text" id="sdk-custom-str-key" maxlength="80" placeholder="Ключ (например: promo.banner_text)">
+                <input type="text" id="sdk-custom-str-val" maxlength="600" placeholder="Текст значения">
+                <button type="button" class="secondary-btn" id="sdk-add-str-btn">+ Добавить</button>
+              </div>
+
+              <div class="sdk-kv-list" id="sdk-custom-strings-list"></div>
+              <p class="table-empty-note" id="sdk-custom-strings-empty" hidden>Дополнительных ключей пока нет.</p>
+            </section>
+          </div>
+
+          <!-- Подвкладка 3: Экономика и Feature Flags -->
+          <div class="sdk-panel" id="sdk-panel-economy" hidden>
+            <div class="sdk-econ-grid">
+              <section class="panel">
+                <div class="panel-head">
+                  <h2>Экономика и акции</h2>
+                  <span class="panel-meta">Меняется на телефонах без APK</span>
+                </div>
+
+                <div class="sdk-form-stack">
+                  <div class="field-grid-3">
+                    <div class="field-group">
+                      <label for="sdk-econ-freeze">Цена заморозки</label>
+                      <input type="number" id="sdk-econ-freeze" min="0" max="50000" value="200">
+                    </div>
+                    <div class="field-group">
+                      <label for="sdk-econ-mult">Множитель монет</label>
+                      <input type="number" id="sdk-econ-mult" min="0.1" max="10" step="0.1" value="1">
+                    </div>
+                    <div class="field-group">
+                      <label for="sdk-econ-bonus">Бонус за тренировку</label>
+                      <input type="number" id="sdk-econ-bonus" min="0" max="5000" value="0">
+                    </div>
+                  </div>
+
+                  <div class="field-group">
+                    <label>Быстрый множитель монет (акции выходного дня)</label>
+                    <div class="grant-presets" id="sdk-mult-presets">
+                      <button type="button" class="preset-btn" data-mult="1">1x (обычно)</button>
+                      <button type="button" class="preset-btn" data-mult="1.5">1.5x</button>
+                      <button type="button" class="preset-btn" data-mult="2">2x (двойные!)</button>
+                      <button type="button" class="preset-btn" data-mult="3">3x (супер)</button>
+                    </div>
+                  </div>
+
+                  <div class="panel-subhead">
+                    <h3>Цены скинов Флинта в магазине</h3>
+                    <div class="row-actions">
+                      <button type="button" class="row-action-btn is-accent" id="sdk-skins-sale-btn">Скидка -30%</button>
+                      <button type="button" class="row-action-btn" id="sdk-skins-reset-btn">Стандарт</button>
+                    </div>
+                  </div>
+
+                  <div class="sdk-skins-grid" id="sdk-skins-prices-grid"></div>
+                </div>
+              </section>
+
+              <section class="panel">
+                <div class="panel-head">
+                  <h2>Флаги функций (Feature Flags)</h2>
+                  <span class="panel-meta">Мгновенное вкл/выкл модулей</span>
+                </div>
+
+                <div class="sdk-flags-list" id="sdk-flags-list"></div>
+
+                <div class="sdk-add-kv-row" style="margin-top: 14px;">
+                  <input type="text" id="sdk-new-flag-key" maxlength="80" placeholder="Новый флаг (например: spring_event)">
+                  <button type="button" class="secondary-btn" id="sdk-add-flag-btn">+ Добавить флаг</button>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <!-- Подвкладка 4: JSON-редактор кода SDK -->
+          <div class="sdk-panel" id="sdk-panel-json" hidden>
+            <section class="panel">
+              <div class="panel-head">
+                <h2>Прямой редактор JSON-конфига LiveOps SDK</h2>
+                <div class="row-actions">
+                  <button type="button" class="row-action-btn" id="sdk-json-format-btn">Форматировать</button>
+                  <button type="button" class="row-action-btn" id="sdk-json-copy-btn">Скопировать</button>
+                  <button type="button" class="row-action-btn is-accent" id="sdk-json-apply-btn">Применить JSON</button>
+                </div>
+              </div>
+              <p class="field-hint" style="margin-bottom: 12px;">
+                Здесь можно напрямую редактировать <code>remote_strings</code>, <code>feature_flags</code>, <code>economy_rules</code> и <code>dynamic_blocks</code> как код. Нажмите «Применить JSON», чтобы синхронизировать визуальные вкладки, или «Опубликовать в приложение».
+              </p>
+              <textarea id="sdk-json-editor" class="code-editor" rows="20" spellcheck="false"></textarea>
+              <p class="form-error" id="sdk-json-error" hidden></p>
+            </section>
+          </div>
         </section>
 
         <!-- Раздел 3: Новости сайта -->
@@ -596,7 +1040,7 @@
                   </div>
                   <div class="field-group">
                     <label for="cfg-latest-version-name">Название версии</label>
-                    <input type="text" id="cfg-latest-version-name" maxlength="40" placeholder="2.7.10" required>
+                    <input type="text" id="cfg-latest-version-name" maxlength="40" placeholder="2.7.12" required>
                   </div>
                 </div>
 
@@ -771,7 +1215,7 @@
 
         <div class="field-group">
           <label for="edit-news-title">Заголовок новости</label>
-          <input type="text" id="edit-news-title" minlength="3" maxlength="180" placeholder="Например: Обновление VesselFit 2.7.10" required>
+          <input type="text" id="edit-news-title" minlength="3" maxlength="180" placeholder="Например: Обновление VesselFit 2.7.12" required>
         </div>
 
         <div class="field-group">
@@ -845,10 +1289,10 @@
           </div>
         </div>
 
-        <div class="field-grid-3">
+        <div class="field-grid-4">
           <div class="field-group">
             <label for="grant-coins">Монеты (+/-)</label>
-            <input type="number" id="grant-coins" value="100" min="-100000" max="100000" required>
+            <input type="number" id="grant-coins" value="100" min="-100000" max="100000">
           </div>
           <div class="field-group">
             <label for="grant-streak">Стрик, дн</label>
@@ -858,6 +1302,24 @@
             <label for="grant-freezes">Заморозки</label>
             <input type="number" id="grant-freezes" value="0" min="0" max="10">
           </div>
+          <div class="field-group">
+            <label for="grant-xp">Опыт XP</label>
+            <input type="number" id="grant-xp" value="0" min="0" max="100000">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="grant-skin">Подарить скин Флинта</label>
+          <select id="grant-skin">
+            <option value="">Без скина</option>
+            <option value="fox_skin1">Флинт-Каратист</option>
+            <option value="fox_skin2">Флинт-Космонавт</option>
+            <option value="fox_skin3">Флинт-Отпускник</option>
+            <option value="fox_skin4">Флинт — Дед Мороз</option>
+            <option value="fox_skin5">Флинт-Лыжник</option>
+            <option value="fox_skin6">Супер-Флинт</option>
+            <option value="fox_hardcore_skin">Ультра-Флинт (эксклюзив)</option>
+          </select>
         </div>
 
         <div class="field-group">
@@ -898,6 +1360,6 @@
   <!-- Всплывающее уведомление -->
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="./app.js?v=120" defer></script>
+  <script src="./app.js?v=130" defer></script>
 </body>
 </html>
