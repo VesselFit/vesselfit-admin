@@ -1175,7 +1175,7 @@
   function ensureWorldAtlasLoaded() {
     if (state.worldAtlas) return Promise.resolve(state.worldAtlas);
     if (state.worldAtlasPromise) return state.worldAtlasPromise;
-    state.worldAtlasPromise = fetch("./assets/countries-110m.json")
+    state.worldAtlasPromise = fetch("./assets/countries-110m.json?v=136", { cache: "no-cache" })
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
@@ -1501,7 +1501,7 @@
   function ensureRussiaAtlasLoaded() {
     if (state.ruAtlas) return Promise.resolve(state.ruAtlas);
     if (state.ruAtlasPromise) return state.ruAtlasPromise;
-    state.ruAtlasPromise = fetch("./assets/ru-regions.topo.json")
+    state.ruAtlasPromise = fetch("./assets/ru-regions.topo.json?v=136", { cache: "no-cache" })
       .then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status);
         return res.json();
