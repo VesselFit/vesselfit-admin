@@ -1317,18 +1317,39 @@
     "ru-sl": { iso: "RU-SAK", name: "Сахалинская область", keys: ["сахалинская", "sakhalin"] },
     "ru-ka": { iso: "RU-KAM", name: "Камчатский край", keys: ["камчатский", "kamchatka"] },
     "ru-mg": { iso: "RU-MAG", name: "Магаданская область", keys: ["магаданская", "magadan", "maga buryatdan"] },
-    "ru-ck": { iso: "RU-CHU", name: "Чукотский АО", keys: ["чукотский", "чукотка", "chukchi", "chukot"] }
+    "ru-ck": { iso: "RU-CHU", name: "Чукотский АО", keys: ["чукотский", "чукотка", "chukchi", "chukot"] },
+    "ru-cr": { iso: "RU-CR", name: "Республика Крым", keys: ["крым", "crimea", "krym"] },
+    "ru-sev": { iso: "RU-SEV", name: "Севастополь", keys: ["севастополь", "sevastopol"] },
+    "ru-dn": { iso: "RU-DN", name: "Донецкая Народная Республика", keys: ["донецк", "днр", "donetsk", "donets'k"] },
+    "ru-lnr": { iso: "RU-LN", name: "Луганская Народная Республика", keys: ["луганск", "лнр", "luhansk", "luhans'k", "lugansk"] },
+    "ru-zp": { iso: "RU-ZP", name: "Запорожская область", keys: ["запорож", "zaporizhzh", "zaporozh"] },
+    "ru-ksr": { iso: "RU-KH", name: "Херсонская область", keys: ["херсон", "kherson"] }
   };
 
   var RU_ISO_TO_HC = {};
   Object.keys(RU_HC_INFO).forEach(function (hc) {
     RU_ISO_TO_HC[RU_HC_INFO[hc].iso] = hc;
   });
+  // Алиасы кодов от внешних гео-сервисов (например, ip-api) для Крыма, Севастополя, ДНР, ЛНР, Запорожской и Херсонской областей
+  var RU_EXTRA_CODE_TO_HC = {
+    "UA-43": "ru-cr",
+    "UA-40": "ru-sev",
+    "UA-14": "ru-dn",
+    "UA-09": "ru-lnr",
+    "UA-23": "ru-zp",
+    "UA-65": "ru-ksr",
+    "RU-DPR": "ru-dn",
+    "RU-LPR": "ru-lnr",
+    "RU-ZPR": "ru-zp",
+    "RU-KHR": "ru-ksr",
+    "RU-KRM": "ru-cr"
+  };
 
   function resolveRuHcKey(regionItem) {
     if (!regionItem) return "";
     var rc = String(regionItem.region_code || "").trim().toUpperCase();
     if (rc && RU_ISO_TO_HC[rc]) return RU_ISO_TO_HC[rc];
+    if (rc && RU_EXTRA_CODE_TO_HC[rc]) return RU_EXTRA_CODE_TO_HC[rc];
     if (rc && rc.indexOf("RU-") !== 0 && RU_ISO_TO_HC["RU-" + rc]) return RU_ISO_TO_HC["RU-" + rc];
     var rn = String(regionItem.region_name || "").trim().toLowerCase();
     if (!rn) return "";
@@ -1575,33 +1596,29 @@
       }
     });
 
-    // Индекс регионов РФ по hc-key
+    // Индекс регионов РФ по hc-key (включая регионы, для которых гео-сервисы возвращают альтернативный код страны)
     var todayRuMap = {};
     var ruTodayTotal = 0;
     todayRegionsList.forEach(function (r) {
-      if (r.country_code === "RU" || !r.country_code) {
-        var hc = resolveRuHcKey(r);
-        if (hc) {
-          todayRuMap[hc] = todayRuMap[hc]
-            ? { count: todayRuMap[hc].count + r.count, cities: (todayRuMap[hc].cities || []).concat(r.cities || []) }
-            : { count: r.count, cities: (r.cities || []).slice() };
-          ruTodayTotal += r.count;
-        }
+      var hc = resolveRuHcKey(r);
+      if (hc) {
+        todayRuMap[hc] = todayRuMap[hc]
+          ? { count: todayRuMap[hc].count + r.count, cities: (todayRuMap[hc].cities || []).concat(r.cities || []) }
+          : { count: r.count, cities: (r.cities || []).slice() };
+        ruTodayTotal += r.count;
       }
     });
     var allRuMap = {};
     var ruAllTotal = 0;
     var maxAllRu = 1;
     allRegionsList.forEach(function (r) {
-      if (r.country_code === "RU" || !r.country_code) {
-        var hc = resolveRuHcKey(r);
-        if (hc) {
-          var prev = allRuMap[hc];
-          var nextCount = (prev ? prev.count : 0) + r.count;
-          allRuMap[hc] = { count: nextCount, cities: (prev ? prev.cities : []).concat(r.cities || []) };
-          if (nextCount > maxAllRu) maxAllRu = nextCount;
-          ruAllTotal += r.count;
-        }
+      var hc = resolveRuHcKey(r);
+      if (hc) {
+        var prev = allRuMap[hc];
+        var nextCount = (prev ? prev.count : 0) + r.count;
+        allRuMap[hc] = { count: nextCount, cities: (prev ? prev.cities : []).concat(r.cities || []) };
+        if (nextCount > maxAllRu) maxAllRu = nextCount;
+        ruAllTotal += r.count;
       }
     });
 
