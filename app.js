@@ -157,8 +157,12 @@
     notifTargetMode: "all",
     chartMode: "dau",
     mapMode: "today",
+    mapScope: "ru",
+    installsGroupMode: "regions",
     worldAtlas: null,
     worldAtlasPromise: null,
+    ruAtlas: null,
+    ruAtlasPromise: null,
     news: [],
     newsFilter: "all",
     audit: [],
@@ -706,8 +710,12 @@
     var instTotal = stats.installs_total || 0;
     var todayByCountry = stats.installs_today_by_country || [];
     var allByCountry = stats.installs_all_by_country || [];
+    var todayByRegion = stats.installs_today_by_region || [];
+    var allByRegion = stats.installs_all_by_region || [];
     var todayCodes = todayByCountry.filter(function (c) { return !!c.code; });
     var allCodes = allByCountry.filter(function (c) { return !!c.code; });
+    var todayRegsCount = stats.installs_today_regions_count || todayByRegion.filter(function (r) { return r.region_name && r.region_name !== "Не определено"; }).length;
+    var allRegsCount = stats.installs_all_regions_count || allByRegion.filter(function (r) { return r.region_name && r.region_name !== "Не определено"; }).length;
 
     var elInstToday = document.getElementById("kpi-installs-today");
     var elInstSub = document.getElementById("kpi-installs-sub");
@@ -715,11 +723,11 @@
     var elCntSub = document.getElementById("kpi-countries-sub");
     if (elInstToday) elInstToday.textContent = String(instToday);
     if (elInstSub) elInstSub.textContent = "За 7 д: " + inst7d + " · Всего: " + instTotal;
-    if (elCntToday) elCntToday.textContent = String(todayCodes.length);
+    if (elCntToday) elCntToday.textContent = String(todayRegsCount);
     if (elCntSub) {
-      elCntSub.textContent = todayCodes.length > 0
-        ? todayCodes.slice(0, 3).map(function (c) { return c.name; }).join(", ")
-        : "Всего стран: " + allCodes.length;
+      elCntSub.textContent = todayByRegion.length > 0
+        ? "Стран: " + todayCodes.length + " · " + todayByRegion.slice(0, 2).map(function (r) { return r.region_name; }).join(", ")
+        : "Стран: " + allCodes.length + " · Всего регионов: " + allRegsCount;
     }
 
     document.getElementById("kpi-dau-today").textContent = String(dau);
@@ -1225,6 +1233,269 @@
     svg.appendChild(grat);
   }
 
+  // Полный справочник 83 субъектов РФ для assets/ru-regions.topo.json (hc-key -> ISO 3166-2:RU + русское название)
+  var RU_HC_INFO = {
+    "ru-2510": { iso: "RU-MOW", name: "Москва", keys: ["москва", "moscow", "moskva"] },
+    "ru-ms": { iso: "RU-MOS", name: "Московская область", keys: ["московская", "moscow oblast", "moskovskaya", "moskovsskaya"] },
+    "ru-sp": { iso: "RU-SPE", name: "Санкт-Петербург", keys: ["санкт-петербург", "saint petersburg", "st. petersburg", "спб"] },
+    "ru-ln": { iso: "RU-LEN", name: "Ленинградская область", keys: ["ленинградская", "leningrad"] },
+    "ru-kd": { iso: "RU-KDA", name: "Краснодарский край", keys: ["краснодарский", "краснодар", "krasnodar"] },
+    "ru-tt": { iso: "RU-TA", name: "Республика Татарстан", keys: ["татарстан", "tatarstan"] },
+    "ru-sv": { iso: "RU-SVE", name: "Свердловская область", keys: ["свердловская", "sverdlovsk"] },
+    "ru-ns": { iso: "RU-NVS", name: "Новосибирская область", keys: ["новосибирская", "novosibirsk"] },
+    "ru-nz": { iso: "RU-NIZ", name: "Нижегородская область", keys: ["нижегородская", "nizhny", "nizhegorod"] },
+    "ru-ro": { iso: "RU-ROS", name: "Ростовская область", keys: ["ростовская", "rostov"] },
+    "ru-cl": { iso: "RU-CHE", name: "Челябинская область", keys: ["челябинская", "chelyabinsk"] },
+    "ru-sa": { iso: "RU-SAM", name: "Самарская область", keys: ["самарская", "samara"] },
+    "ru-bk": { iso: "RU-BA", name: "Республика Башкортостан", keys: ["башкортостан", "bashkortostan"] },
+    "ru-ky": { iso: "RU-KYA", name: "Красноярский край", keys: ["красноярский", "krasnoyarsk"] },
+    "ru-vr": { iso: "RU-VOR", name: "Воронежская область", keys: ["воронежская", "voronezh"] },
+    "ru-pe": { iso: "RU-PER", name: "Пермский край", keys: ["пермский", "perm"] },
+    "ru-vg": { iso: "RU-VGG", name: "Волгоградская область", keys: ["волгоградская", "volgograd"] },
+    "ru-om": { iso: "RU-OMS", name: "Омская область", keys: ["омская", "omsk"] },
+    "ru-sr": { iso: "RU-SAR", name: "Саратовская область", keys: ["саратовская", "saratov"] },
+    "ru-ty": { iso: "RU-TYU", name: "Тюменская область", keys: ["тюменская", "tyumen"] },
+    "ru-km": { iso: "RU-KHM", name: "Ханты-Мансийский АО", keys: ["ханты-мансийский", "хмао", "khanty-mansi", "khanty-mansiy"] },
+    "ru-yn": { iso: "RU-YAN", name: "Ямало-Ненецкий АО", keys: ["ямало-ненецкий", "янао", "yamal"] },
+    "ru-ud": { iso: "RU-UD", name: "Удмуртская Республика", keys: ["удмурт", "udmurt"] },
+    "ru-al": { iso: "RU-ALT", name: "Алтайский край", keys: ["алтайский", "altay krai", "altai krai"] },
+    "ru-ga": { iso: "RU-AL", name: "Республика Алтай", keys: ["республика алтай", "gorno-altay"] },
+    "ru-ul": { iso: "RU-ULY", name: "Ульяновская область", keys: ["ульяновская", "ulyanovsk", "ul'yanovsk"] },
+    "ru-ir": { iso: "RU-IRK", name: "Иркутская область", keys: ["иркутская", "irkutsk"] },
+    "ru-kh": { iso: "RU-KHA", name: "Хабаровский край", keys: ["хабаровский", "khabarovsk"] },
+    "ru-pr": { iso: "RU-PRI", name: "Приморский край", keys: ["приморский", "primor"] },
+    "ru-ys": { iso: "RU-YAR", name: "Ярославская область", keys: ["ярославская", "yaroslavl"] },
+    "ru-da": { iso: "RU-DA", name: "Республика Дагестан", keys: ["дагестан", "dagestan"] },
+    "ru-to": { iso: "RU-TOM", name: "Томская область", keys: ["томская", "tomsk"] },
+    "ru-ob": { iso: "RU-ORE", name: "Оренбургская область", keys: ["оренбургская", "orenburg"] },
+    "ru-ke": { iso: "RU-KEM", name: "Кемеровская область", keys: ["кемеровская", "кузбасс", "kemerovo"] },
+    "ru-rz": { iso: "RU-RYA", name: "Рязанская область", keys: ["рязанская", "ryazan"] },
+    "ru-as": { iso: "RU-AST", name: "Астраханская область", keys: ["астраханская", "astrakhan"] },
+    "ru-pz": { iso: "RU-PNZ", name: "Пензенская область", keys: ["пензенская", "penza"] },
+    "ru-kv": { iso: "RU-KIR", name: "Кировская область", keys: ["кировская", "kirov"] },
+    "ru-lp": { iso: "RU-LIP", name: "Липецкая область", keys: ["липецкая", "lipetsk"] },
+    "ru-cv": { iso: "RU-CU", name: "Чувашская Республика", keys: ["чуваш", "chuvash"] },
+    "ru-kn": { iso: "RU-KGD", name: "Калининградская область", keys: ["калининградская", "kaliningrad"] },
+    "ru-tl": { iso: "RU-TUL", name: "Тульская область", keys: ["тульская", "tula"] },
+    "ru-ks": { iso: "RU-KRS", name: "Курская область", keys: ["курская", "kursk"] },
+    "ru-st": { iso: "RU-STA", name: "Ставропольский край", keys: ["ставропольский", "stavropol"] },
+    "ru-bu": { iso: "RU-BU", name: "Республика Бурятия", keys: ["бурятия", "buryat"] },
+    "ru-tv": { iso: "RU-TVE", name: "Тверская область", keys: ["тверская", "tver"] },
+    "ru-iv": { iso: "RU-IVA", name: "Ивановская область", keys: ["ивановская", "ivanovo"] },
+    "ru-br": { iso: "RU-BRY", name: "Брянская область", keys: ["брянская", "bryansk"] },
+    "ru-bl": { iso: "RU-BEL", name: "Белгородская область", keys: ["белгородская", "belgorod"] },
+    "ru-vl": { iso: "RU-VLA", name: "Владимирская область", keys: ["владимирская", "vladimir"] },
+    "ru-ar": { iso: "RU-ARK", name: "Архангельская область", keys: ["архангельская", "arkhangel"] },
+    "ru-nn": { iso: "RU-NEN", name: "Ненецкий АО", keys: ["ненецкий", "nenets"] },
+    "ru-mm": { iso: "RU-MUR", name: "Мурманская область", keys: ["мурманская", "murmansk"] },
+    "ru-sm": { iso: "RU-SMO", name: "Смоленская область", keys: ["смоленская", "smolensk"] },
+    "ru-kg": { iso: "RU-KLU", name: "Калужская область", keys: ["калужская", "kaluga"] },
+    "ru-ol": { iso: "RU-ORL", name: "Орловская область", keys: ["орловская", "orel", "oryol"] },
+    "ru-vo": { iso: "RU-VLG", name: "Вологодская область", keys: ["вологодская", "vologda"] },
+    "ru-ct": { iso: "RU-ZAB", name: "Забайкальский край", keys: ["забайкальский", "zabaykal", "chita"] },
+    "ru-cn": { iso: "RU-CE", name: "Чеченская Республика", keys: ["чечен", "chechnya", "chechen"] },
+    "ru-in": { iso: "RU-IN", name: "Республика Ингушетия", keys: ["ингуш", "ingush"] },
+    "ru-kb": { iso: "RU-KB", name: "Кабардино-Балкария", keys: ["кабардино-балкар", "kabard"] },
+    "ru-kc": { iso: "RU-KC", name: "Карачаево-Черкесия", keys: ["карачаево-черкес", "karachay"] },
+    "ru-no": { iso: "RU-SE", name: "Северная Осетия", keys: ["северная осетия", "ossetia"] },
+    "ru-ad": { iso: "RU-AD", name: "Республика Адыгея", keys: ["адыгея", "adyg"] },
+    "ru-kl": { iso: "RU-KL", name: "Республика Калмыкия", keys: ["калмыкия", "kalmyk"] },
+    "ru-sk": { iso: "RU-SA", name: "Республика Саха (Якутия)", keys: ["саха", "якутия", "sakha", "yakut"] },
+    "ru-ki": { iso: "RU-KR", name: "Республика Карелия", keys: ["карелия", "karelia"] },
+    "ru-ko": { iso: "RU-KO", name: "Республика Коми", keys: ["коми", "komi"] },
+    "ru-tb": { iso: "RU-TAM", name: "Тамбовская область", keys: ["тамбовская", "tambov"] },
+    "ru-kt": { iso: "RU-KOS", name: "Костромская область", keys: ["костромская", "kostroma"] },
+    "ru-ps": { iso: "RU-PSK", name: "Псковская область", keys: ["псковская", "pskov"] },
+    "ru-ng": { iso: "RU-NGR", name: "Новгородская область", keys: ["новгородская", "novgorod"] },
+    "ru-ku": { iso: "RU-KGN", name: "Курганская область", keys: ["курганская", "kurgan"] },
+    "ru-am": { iso: "RU-AMU", name: "Амурская область", keys: ["амурская", "amur"] },
+    "ru-yv": { iso: "RU-YEV", name: "Еврейская АО", keys: ["еврейская", "jewish", "yevrey"] },
+    "ru-mr": { iso: "RU-MO", name: "Республика Мордовия", keys: ["мордовия", "mordovia"] },
+    "ru-me": { iso: "RU-ME", name: "Республика Марий Эл", keys: ["марий эл", "mariy", "mari el"] },
+    "ru-kk": { iso: "RU-KK", name: "Республика Хакасия", keys: ["хакасия", "khakass"] },
+    "ru-tu": { iso: "RU-TY", name: "Республика Тыва", keys: ["тыва", "тува", "tuva", "tyva"] },
+    "ru-sl": { iso: "RU-SAK", name: "Сахалинская область", keys: ["сахалинская", "sakhalin"] },
+    "ru-ka": { iso: "RU-KAM", name: "Камчатский край", keys: ["камчатский", "kamchatka"] },
+    "ru-mg": { iso: "RU-MAG", name: "Магаданская область", keys: ["магаданская", "magadan", "maga buryatdan"] },
+    "ru-ck": { iso: "RU-CHU", name: "Чукотский АО", keys: ["чукотский", "чукотка", "chukchi", "chukot"] }
+  };
+
+  var RU_ISO_TO_HC = {};
+  Object.keys(RU_HC_INFO).forEach(function (hc) {
+    RU_ISO_TO_HC[RU_HC_INFO[hc].iso] = hc;
+  });
+
+  function resolveRuHcKey(regionItem) {
+    if (!regionItem) return "";
+    var rc = String(regionItem.region_code || "").trim().toUpperCase();
+    if (rc && RU_ISO_TO_HC[rc]) return RU_ISO_TO_HC[rc];
+    if (rc && rc.indexOf("RU-") !== 0 && RU_ISO_TO_HC["RU-" + rc]) return RU_ISO_TO_HC["RU-" + rc];
+    var rn = String(regionItem.region_name || "").trim().toLowerCase();
+    if (!rn) return "";
+    var hcKeys = Object.keys(RU_HC_INFO);
+    // Сначала точное совпадение, затем по подстроке (чтобы «Москва» не перепуталась с «Московская область»)
+    for (var i = 0; i < hcKeys.length; i++) {
+      var info = RU_HC_INFO[hcKeys[i]];
+      if (info.name.toLowerCase() === rn) return hcKeys[i];
+    }
+    if (rn.indexOf("московск") !== -1) return "ru-ms";
+    if (rn.indexOf("ленинградск") !== -1) return "ru-ln";
+    if (rn.indexOf("республика алтай") !== -1 || rn.indexOf("горно-алт") !== -1) return "ru-ga";
+    if (rn.indexOf("алтайск") !== -1) return "ru-al";
+    for (var j = 0; j < hcKeys.length; j++) {
+      var inf = RU_HC_INFO[hcKeys[j]];
+      for (var k = 0; k < inf.keys.length; k++) {
+        if (rn.indexOf(inf.keys[k]) !== -1) return hcKeys[j];
+      }
+    }
+    return "";
+  }
+
+  // Коническая равноплощадная проекция Альберса для карты регионов России (с развёрткой Чукотки lon < 0 -> lon + 360)
+  function createRussiaAlbersProjector() {
+    var rad = Math.PI / 180;
+    var lon0 = 100 * rad;
+    var phi1 = 52 * rad;
+    var phi2 = 64 * rad;
+    var phi0 = 58 * rad;
+    var n = 0.5 * (Math.sin(phi1) + Math.sin(phi2));
+    var c = Math.cos(phi1) * Math.cos(phi1) + 2 * n * Math.sin(phi1);
+    var rho0 = Math.sqrt(Math.max(0.0001, c - 2 * n * Math.sin(phi0))) / n;
+    return function (lon, lat) {
+      var adjLon = lon < 0 ? lon + 360 : lon;
+      var lam = adjLon * rad;
+      var phi = Math.max(40, Math.min(82, lat)) * rad;
+      var theta = n * (lam - lon0);
+      var rho = Math.sqrt(Math.max(0.0001, c - 2 * n * Math.sin(phi))) / n;
+      return [rho * Math.sin(theta), rho0 - rho * Math.cos(theta)];
+    };
+  }
+
+  function buildRussiaAtlasFeatures(topo) {
+    var decodedArcs = decodeTopoArcs(topo);
+    var rawProject = createRussiaAlbersProjector();
+    var geometries = (topo.objects && topo.objects.default && topo.objects.default.geometries) || [];
+    var parsed = [];
+    var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+
+    for (var i = 0; i < geometries.length; i++) {
+      var g = geometries[i];
+      var props = g.properties || {};
+      var hcKey = props["hc-key"] || "";
+      var info = RU_HC_INFO[hcKey] || null;
+      var polygons = [];
+      if (g.type === "Polygon") {
+        polygons = [g.arcs.map(function (r) { return stitchTopoRing(r, decodedArcs); })];
+      } else if (g.type === "MultiPolygon") {
+        polygons = g.arcs.map(function (poly) {
+          return poly.map(function (r) { return stitchTopoRing(r, decodedArcs); });
+        });
+      }
+
+      var projPolys = [];
+      for (var pIdx = 0; pIdx < polygons.length; pIdx++) {
+        var projRings = [];
+        for (var rIdx = 0; rIdx < polygons[pIdx].length; rIdx++) {
+          var ring = polygons[pIdx][rIdx];
+          if (!ring || ring.length < 2) continue;
+          var pts = [];
+          for (var ptIdx = 0; ptIdx < ring.length; ptIdx++) {
+            var lon = ring[ptIdx][0];
+            var lat = ring[ptIdx][1];
+            var adjLon = lon < 0 ? lon + 360 : lon;
+            var xy = rawProject(lon, lat);
+            pts.push([xy[0], xy[1], adjLon]);
+            if (xy[0] < minX) minX = xy[0];
+            if (xy[0] > maxX) maxX = xy[0];
+            if (xy[1] < minY) minY = xy[1];
+            if (xy[1] > maxY) maxY = xy[1];
+          }
+          projRings.push(pts);
+        }
+        projPolys.push(projRings);
+      }
+
+      var midLon = typeof props["hc-middle-lon"] === "number" ? props["hc-middle-lon"] : null;
+      var midLat = typeof props["hc-middle-lat"] === "number" ? props["hc-middle-lat"] : null;
+      var rawAnchor = (midLon !== null && midLat !== null) ? rawProject(midLon, midLat) : null;
+
+      parsed.push({
+        id: hcKey,
+        code: info ? info.iso : hcKey.toUpperCase(),
+        countryCode: "RU",
+        name: info ? info.name : (props.name || "Регион РФ"),
+        isHelper: !info,
+        projPolys: projPolys,
+        rawAnchor: rawAnchor
+      });
+    }
+
+    var pad = 18;
+    var spanX = Math.max(0.001, maxX - minX);
+    var spanY = Math.max(0.001, maxY - minY);
+    var scale = Math.min((MAP_W - pad * 2) / spanX, (MAP_H - pad * 2) / spanY);
+    var offX = (MAP_W - spanX * scale) / 2 - minX * scale;
+    var offY = (MAP_H - spanY * scale) / 2 + maxY * scale;
+
+    return parsed.map(function (item) {
+      var parts = [];
+      for (var p = 0; p < item.projPolys.length; p++) {
+        for (var r = 0; r < item.projPolys[p].length; r++) {
+          var ring = item.projPolys[p][r];
+          var prevLon = ring[0][2];
+          var x0 = ring[0][0] * scale + offX;
+          var y0 = offY - ring[0][1] * scale;
+          parts.push("M" + x0.toFixed(1) + "," + y0.toFixed(1));
+          var splits = 0;
+          for (var k = 1; k < ring.length; k++) {
+            var x = ring[k][0] * scale + offX;
+            var y = offY - ring[k][1] * scale;
+            var curLon = ring[k][2];
+            if (Math.abs(curLon - prevLon) > 120) {
+              splits++;
+              parts.push("M" + x.toFixed(1) + "," + y.toFixed(1));
+            } else {
+              parts.push("L" + x.toFixed(1) + "," + y.toFixed(1));
+            }
+            prevLon = curLon;
+          }
+          if (splits === 0) parts.push("Z");
+        }
+      }
+      var anchor = item.rawAnchor
+        ? [item.rawAnchor[0] * scale + offX, offY - item.rawAnchor[1] * scale]
+        : null;
+      return {
+        id: item.id,
+        code: item.code,
+        countryCode: item.countryCode,
+        name: item.name,
+        isHelper: item.isHelper,
+        d: parts.join(""),
+        anchor: anchor
+      };
+    });
+  }
+
+  function ensureRussiaAtlasLoaded() {
+    if (state.ruAtlas) return Promise.resolve(state.ruAtlas);
+    if (state.ruAtlasPromise) return state.ruAtlasPromise;
+    state.ruAtlasPromise = fetch("./assets/ru-regions.topo.json")
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (topo) {
+        state.ruAtlas = buildRussiaAtlasFeatures(topo);
+        return state.ruAtlas;
+      })
+      .catch(function (err) {
+        state.ruAtlasPromise = null;
+        throw err;
+      });
+    return state.ruAtlasPromise;
+  }
+
   function showMapTooltip(evt, feature, todayInfo, allInfo) {
     var tip = document.getElementById("map-tooltip");
     var stage = document.getElementById("world-map-stage");
@@ -1232,7 +1503,7 @@
 
     tip.textContent = "";
     var titleEl = document.createElement("strong");
-    titleEl.textContent = (feature.code ? "[" + feature.code + "] " : "") + feature.name;
+    titleEl.textContent = (feature.countryCode ? "[" + feature.countryCode + "] " : (feature.code ? "[" + feature.code + "] " : "")) + feature.name;
     tip.appendChild(titleEl);
 
     var tCnt = todayInfo ? todayInfo.count : 0;
@@ -1285,45 +1556,92 @@
   function renderInstallsMapSection(stats) {
     if (!stats) return;
     var isTodayMode = state.mapMode === "today";
-    var todayList = stats.installs_today_by_country || [];
-    var allList = stats.installs_all_by_country || [];
-    var activeList = isTodayMode ? todayList : allList;
+    var isRuScope = state.mapScope === "ru";
+    var isGroupRegions = state.installsGroupMode === "regions";
 
-    var todayMap = {};
-    todayList.forEach(function (c) {
-      if (c.code) todayMap[c.code] = c;
-    });
-    var allMap = {};
-    var maxAll = 1;
-    allList.forEach(function (c) {
+    var todayCountriesList = stats.installs_today_by_country || [];
+    var allCountriesList = stats.installs_all_by_country || [];
+    var todayRegionsList = stats.installs_today_by_region || [];
+    var allRegionsList = stats.installs_all_by_region || [];
+
+    var todayCountryMap = {};
+    todayCountriesList.forEach(function (c) { if (c.code) todayCountryMap[c.code] = c; });
+    var allCountryMap = {};
+    var maxAllCountry = 1;
+    allCountriesList.forEach(function (c) {
       if (c.code) {
-        allMap[c.code] = c;
-        if (c.count > maxAll) maxAll = c.count;
+        allCountryMap[c.code] = c;
+        if (c.count > maxAllCountry) maxAllCountry = c.count;
       }
     });
 
+    // Индекс регионов РФ по hc-key
+    var todayRuMap = {};
+    var ruTodayTotal = 0;
+    todayRegionsList.forEach(function (r) {
+      if (r.country_code === "RU" || !r.country_code) {
+        var hc = resolveRuHcKey(r);
+        if (hc) {
+          todayRuMap[hc] = todayRuMap[hc]
+            ? { count: todayRuMap[hc].count + r.count, cities: (todayRuMap[hc].cities || []).concat(r.cities || []) }
+            : { count: r.count, cities: (r.cities || []).slice() };
+          ruTodayTotal += r.count;
+        }
+      }
+    });
+    var allRuMap = {};
+    var ruAllTotal = 0;
+    var maxAllRu = 1;
+    allRegionsList.forEach(function (r) {
+      if (r.country_code === "RU" || !r.country_code) {
+        var hc = resolveRuHcKey(r);
+        if (hc) {
+          var prev = allRuMap[hc];
+          var nextCount = (prev ? prev.count : 0) + r.count;
+          allRuMap[hc] = { count: nextCount, cities: (prev ? prev.cities : []).concat(r.cities || []) };
+          if (nextCount > maxAllRu) maxAllRu = nextCount;
+          ruAllTotal += r.count;
+        }
+      }
+    });
+
+    var headingEl = document.getElementById("installs-map-heading");
     var summaryEl = document.getElementById("installs-map-summary");
     var instToday = stats.installs_today || 0;
     var instTotal = stats.installs_total || 0;
-    var todayCountriesCnt = Object.keys(todayMap).length;
-    var allCountriesCnt = Object.keys(allMap).length;
+    var todayCountriesCnt = Object.keys(todayCountryMap).length;
+    var allCountriesCnt = Object.keys(allCountryMap).length;
+    var todayRuRegCnt = Object.keys(todayRuMap).length;
+    var allRuRegCnt = Object.keys(allRuMap).length;
+
+    if (headingEl) {
+      headingEl.textContent = isRuScope ? "Установки по регионам России" : "Установки за день и карта мира";
+    }
     if (summaryEl) {
-      summaryEl.textContent = isTodayMode
-        ? "Сегодня: " + instToday + " " + pluralRu(instToday, "установка", "установки", "установок") + " из " + todayCountriesCnt + " " + pluralRu(todayCountriesCnt, "страны", "стран", "стран")
-        : "За всё время: " + instTotal + " " + pluralRu(instTotal, "установка", "установки", "установок") + " из " + allCountriesCnt + " " + pluralRu(allCountriesCnt, "страны", "стран", "стран");
+      if (isRuScope) {
+        summaryEl.textContent = isTodayMode
+          ? "РФ сегодня: " + ruTodayTotal + " " + pluralRu(ruTodayTotal, "установка", "установки", "установок") + " из " + todayRuRegCnt + " " + pluralRu(todayRuRegCnt, "региона", "регионов", "регионов") + " (всего в мире: " + instToday + ")"
+          : "РФ за всё время: " + ruAllTotal + " " + pluralRu(ruAllTotal, "установка", "установки", "установок") + " из " + allRuRegCnt + " " + pluralRu(allRuRegCnt, "региона", "регионов", "регионов") + " (всего в мире: " + instTotal + ")";
+      } else {
+        summaryEl.textContent = isTodayMode
+          ? "Сегодня: " + instToday + " " + pluralRu(instToday, "установка", "установки", "установок") + " из " + todayCountriesCnt + " " + pluralRu(todayCountriesCnt, "страны", "стран", "стран")
+          : "За всё время: " + instTotal + " " + pluralRu(instTotal, "установка", "установки", "установок") + " из " + allCountriesCnt + " " + pluralRu(allCountriesCnt, "страны", "стран", "стран");
+      }
     }
 
     var hintEl = document.getElementById("map-active-hint");
     if (hintEl) {
-      if (isTodayMode && instToday === 0) {
-        hintEl.textContent = "Сегодня новых установок пока нет — страны окрасятся оранжевым при первом запуске";
+      if (isTodayMode && (isRuScope ? ruTodayTotal === 0 : instToday === 0)) {
+        hintEl.textContent = isRuScope
+          ? "Сегодня установок из РФ пока нет — регионы окрасятся оранжевым при первом запуске"
+          : "Сегодня новых установок пока нет — страны окрасятся оранжевым при первом запуске";
         hintEl.removeAttribute("hidden");
       } else {
         hintEl.setAttribute("hidden", "");
       }
     }
 
-    // Обновляем легенду под активный режим («Сегодня» / «За всё время»)
+    // Динамическая легенда
     var sw1 = document.getElementById("map-swatch-1");
     var sw2 = document.getElementById("map-swatch-2");
     var sw3 = document.getElementById("map-swatch-3");
@@ -1348,30 +1666,39 @@
       }
     }
 
-    // 1. Список стран под картой
+    // 1. Список «Откуда установки» (по регионам или по странам)
     var countriesTitle = document.getElementById("installs-countries-title");
-    var countriesMeta = document.getElementById("installs-countries-meta");
     var countriesListEl = document.getElementById("installs-countries-list");
     var countriesEmptyEl = document.getElementById("installs-countries-empty");
-    if (countriesTitle) countriesTitle.textContent = isTodayMode ? "Откуда установки сегодня" : "Откуда установки за всё время";
-    if (countriesMeta) countriesMeta.textContent = String(activeList.length);
+    if (countriesTitle) {
+      countriesTitle.textContent = isTodayMode ? "Откуда установки сегодня" : "Откуда установки за всё время";
+    }
+    var activeList = isGroupRegions
+      ? (isTodayMode ? todayRegionsList : allRegionsList)
+      : (isTodayMode ? todayCountriesList : allCountriesList);
+
     if (countriesListEl) {
       countriesListEl.textContent = "";
       if (!activeList.length) {
         if (countriesEmptyEl) {
           countriesEmptyEl.textContent = isTodayMode
-            ? "Сегодня установок по странам пока нет."
+            ? (isGroupRegions ? "Сегодня установок по регионам пока нет." : "Сегодня установок по странам пока нет.")
             : "Установок ещё не зафиксировано.";
           countriesEmptyEl.removeAttribute("hidden");
         }
       } else {
         if (countriesEmptyEl) countriesEmptyEl.setAttribute("hidden", "");
         var totalForPct = activeList.reduce(function (acc, it) { return acc + (it.count || 0); }, 0) || 1;
-        activeList.slice(0, 8).forEach(function (item) {
+        activeList.slice(0, 10).forEach(function (item) {
           var pct = Math.max(2, Math.round(((item.count || 0) / totalForPct) * 100));
-          var isTodayCountry = !!item.code && !!todayMap[item.code];
+          var code = isGroupRegions ? item.country_code : item.code;
+          var label = isGroupRegions ? (item.region_name || item.country_name || "Не определено") : (item.name || item.code || "Не определено");
+          var isTodayHighlight = isGroupRegions
+            ? todayRegionsList.some(function (tr) { return tr.country_code === item.country_code && tr.region_name === item.region_name; })
+            : (!!item.code && !!todayCountryMap[item.code]);
+
           var row = document.createElement("div");
-          row.className = "country-row" + (isTodayCountry ? " is-today" : "");
+          row.className = "country-row" + (isTodayHighlight ? " is-today" : "");
 
           var top = document.createElement("div");
           top.className = "country-row-top";
@@ -1380,9 +1707,9 @@
           nameWrap.className = "country-row-name";
           var flagEl = document.createElement("span");
           flagEl.className = "country-row-flag";
-          flagEl.textContent = item.code ? countryCodeBadgeText(item.code) : "—";
+          flagEl.textContent = code ? countryCodeBadgeText(code) : "—";
           var nameText = document.createElement("span");
-          nameText.textContent = item.name || item.code || "Не определено";
+          nameText.textContent = label;
           nameWrap.appendChild(flagEl);
           nameWrap.appendChild(nameText);
 
@@ -1401,10 +1728,19 @@
           bar.appendChild(fill);
           row.appendChild(bar);
 
-          if (item.cities && item.cities.length > 0) {
+          var subParts = [];
+          if (isGroupRegions && item.country_name && item.country_name !== label) {
+            subParts.push(item.country_name);
+          }
+          if (!isGroupRegions && item.regions && item.regions.length > 0) {
+            subParts.push(item.regions.map(function (rg) { return rg.name + ": " + rg.count; }).join(" · "));
+          } else if (item.cities && item.cities.length > 0) {
+            subParts.push(item.cities.map(function (c) { return c.name + ": " + c.count; }).join(" · "));
+          }
+          if (subParts.length > 0) {
             var citiesEl = document.createElement("div");
             citiesEl.className = "country-row-cities";
-            citiesEl.textContent = item.cities.map(function (c) { return c.name + ": " + c.count; }).join(" · ");
+            citiesEl.textContent = subParts.join(" · ");
             row.appendChild(citiesEl);
           }
 
@@ -1436,8 +1772,11 @@
           badge.style.marginRight = "6px";
           badge.textContent = rec.country_code ? countryCodeBadgeText(rec.country_code) : "—";
           tdWhere.appendChild(badge);
-          var placeText = (rec.country_name || "Не определено") + (rec.city ? " · " + rec.city : "");
-          tdWhere.appendChild(document.createTextNode(placeText));
+          var mainPlace = rec.region_name || rec.country_name || "Не определено";
+          if (rec.city && rec.city.toLowerCase() !== mainPlace.toLowerCase()) {
+            mainPlace += " · " + rec.city;
+          }
+          tdWhere.appendChild(document.createTextNode(mainPlace));
 
           var tdVer = document.createElement("td");
           tdVer.className = "tabular";
@@ -1455,34 +1794,39 @@
       }
     }
 
-    // 3. SVG-карта мира
+    // 3. SVG-карта (Регионы России в Альберсе или Весь мир в Natural Earth)
     var svg = document.getElementById("installs-world-map");
     var loadNote = document.getElementById("map-loading-note");
     if (!svg) return;
 
-    ensureWorldAtlasLoaded()
+    var loader = isRuScope ? ensureRussiaAtlasLoaded() : ensureWorldAtlasLoaded();
+    var activeTodayMap = isRuScope ? todayRuMap : todayCountryMap;
+    var activeAllMap = isRuScope ? allRuMap : allCountryMap;
+    var activeMaxAll = isRuScope ? maxAllRu : maxAllCountry;
+
+    loader
       .then(function (features) {
         if (loadNote) loadNote.setAttribute("hidden", "");
         var svgNS = "http://www.w3.org/2000/svg";
         svg.textContent = "";
-        buildMapSphereAndGraticule(svg, svgNS);
+        if (!isRuScope) {
+          buildMapSphereAndGraticule(svg, svgNS);
+        }
 
-        var countriesGroup = document.createElementNS(svgNS, "g");
+        var polysGroup = document.createElementNS(svgNS, "g");
         var pulsesGroup = document.createElementNS(svgNS, "g");
 
         features.forEach(function (f) {
-          var tInfo = f.code ? todayMap[f.code] : null;
-          var aInfo = f.code ? allMap[f.code] : null;
+          var key = isRuScope ? f.id : f.code;
+          var tInfo = (!f.isHelper && key) ? activeTodayMap[key] : null;
+          var aInfo = (!f.isHelper && key) ? activeAllMap[key] : null;
           var cls = "country-path";
 
           if (isTodayMode) {
-            if (tInfo && tInfo.count > 0) {
-              cls += " country-today";
-            } else if (aInfo && aInfo.count > 0) {
-              cls += " country-past";
-            }
+            if (tInfo && tInfo.count > 0) cls += " country-today";
+            else if (aInfo && aInfo.count > 0) cls += " country-past";
           } else if (aInfo && aInfo.count > 0) {
-            var ratio = aInfo.count / maxAll;
+            var ratio = aInfo.count / activeMaxAll;
             if (ratio >= 0.6) cls += " country-all-high";
             else if (ratio >= 0.25) cls += " country-all-mid";
             else cls += " country-all-low";
@@ -1491,15 +1835,16 @@
           var pathEl = document.createElementNS(svgNS, "path");
           pathEl.setAttribute("class", cls);
           pathEl.setAttribute("d", f.d);
-          if (f.code) pathEl.setAttribute("data-country-code", f.code);
-          pathEl.addEventListener("mousemove", function (evt) {
-            showMapTooltip(evt, f, tInfo, aInfo);
-          });
-          pathEl.addEventListener("mouseleave", hideMapTooltip);
-          countriesGroup.appendChild(pathEl);
+          if (f.code) pathEl.setAttribute("data-region-code", f.code);
+          if (!f.isHelper) {
+            pathEl.addEventListener("mousemove", function (evt) {
+              showMapTooltip(evt, f, tInfo, aInfo);
+            });
+            pathEl.addEventListener("mouseleave", hideMapTooltip);
+          }
+          polysGroup.appendChild(pathEl);
 
-          // Пульсирующая точка на каждой стране с установками сегодня
-          var showPulse = isTodayMode ? (tInfo && tInfo.count > 0) : (aInfo && aInfo.count > 0);
+          var showPulse = !f.isHelper && (isTodayMode ? (tInfo && tInfo.count > 0) : (aInfo && aInfo.count > 0));
           if (showPulse && f.anchor) {
             var ax = f.anchor[0].toFixed(1);
             var ay = f.anchor[1].toFixed(1);
@@ -1519,16 +1864,40 @@
           }
         });
 
-        svg.appendChild(countriesGroup);
+        svg.appendChild(polysGroup);
         svg.appendChild(pulsesGroup);
       })
       .catch(function (err) {
         if (loadNote) {
-          loadNote.textContent = "Не удалось загрузить векторную карту мира (" + (err && err.message ? err.message : "ошибка") + ")";
+          loadNote.textContent = "Не удалось загрузить карту (" + (err && err.message ? err.message : "ошибка") + ")";
           loadNote.removeAttribute("hidden");
         }
       });
   }
+
+  document.querySelectorAll("#map-scope-tabs .seg-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      state.mapScope = tab.getAttribute("data-map-scope") || "ru";
+      document.querySelectorAll("#map-scope-tabs .seg-tab").forEach(function (t) {
+        var active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      renderInstallsMapSection(state.stats);
+    });
+  });
+
+  document.querySelectorAll("#installs-group-tabs .seg-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      state.installsGroupMode = tab.getAttribute("data-group-mode") || "regions";
+      document.querySelectorAll("#installs-group-tabs .seg-tab").forEach(function (t) {
+        var active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      renderInstallsMapSection(state.stats);
+    });
+  });
 
   document.querySelectorAll("#map-mode-tabs .seg-tab").forEach(function (tab) {
     tab.addEventListener("click", function () {

@@ -2572,6 +2572,23 @@ button {
   font-size: 0.74rem;
 }
 
+.map-head-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-attribution {
+  position: absolute;
+  right: 10px;
+  bottom: 7px;
+  font-size: 0.68rem;
+  color: var(--subtle);
+  opacity: 0.72;
+  pointer-events: none;
+}
+
 .map-loading-note {
   position: absolute;
   inset: 0;

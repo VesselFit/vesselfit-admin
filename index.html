@@ -18,7 +18,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=133">
+  <link rel="stylesheet" href="./styles.css?v=134">
 </head>
 <body>
   <!-- Экран входа администратора -->
@@ -249,9 +249,9 @@
               <span class="kpi-sub tabular" id="kpi-installs-sub">За 7 д: 0 · Всего: 0</span>
             </div>
             <div class="kpi-cell">
-              <span class="kpi-label">Стран сегодня</span>
+              <span class="kpi-label">Регионов сегодня</span>
               <strong class="kpi-value tabular" id="kpi-countries-today">0</strong>
-              <span class="kpi-sub tabular" id="kpi-countries-sub">Всего стран: 0</span>
+              <span class="kpi-sub tabular" id="kpi-countries-sub">Стран: 0 · Всего регионов: 0</span>
             </div>
             <div class="kpi-cell">
               <span class="kpi-label">DAU сегодня</span>
@@ -285,13 +285,17 @@
             </div>
           </div>
 
-          <section class="panel world-map-card" aria-label="Установки за день и карта мира">
+          <section class="panel world-map-card" aria-label="Установки за день и карта регионов">
             <div class="panel-head world-map-head">
               <div class="world-map-title-wrap">
-                <h2>Установки за день и карта мира</h2>
-                <span class="panel-meta tabular" id="installs-map-summary">Сегодня: 0 установок из 0 стран</span>
+                <h2 id="installs-map-heading">Установки по регионам и странам</h2>
+                <span class="panel-meta tabular" id="installs-map-summary">Сегодня: 0 установок из 0 регионов</span>
               </div>
-              <div class="chart-head-right">
+              <div class="chart-head-right map-head-controls">
+                <div class="segmented-bar segmented-bar-compact" role="tablist" aria-label="Масштаб карты" id="map-scope-tabs">
+                  <button type="button" class="seg-tab is-active" role="tab" aria-selected="true" data-map-scope="ru">Регионы РФ</button>
+                  <button type="button" class="seg-tab" role="tab" aria-selected="false" data-map-scope="world">Весь мир</button>
+                </div>
                 <div class="segmented-bar segmented-bar-compact" role="tablist" aria-label="Режим карты установок" id="map-mode-tabs">
                   <button type="button" class="seg-tab is-active" role="tab" aria-selected="true" data-map-mode="today">Сегодня</button>
                   <button type="button" class="seg-tab" role="tab" aria-selected="false" data-map-mode="all">За всё время</button>
@@ -316,19 +320,23 @@
             </div>
 
             <div class="world-map-stage" id="world-map-stage">
-              <svg id="installs-world-map" class="world-map-svg" viewBox="0 0 960 470" role="img" aria-label="Интерактивная карта мира установок VesselFit"></svg>
+              <svg id="installs-world-map" class="world-map-svg" viewBox="0 0 960 470" role="img" aria-label="Интерактивная карта установок VesselFit по регионам и странам"></svg>
               <div class="map-tooltip" id="map-tooltip" hidden></div>
-              <div class="map-loading-note" id="map-loading-note">Загрузка карты мира...</div>
+              <div class="map-loading-note" id="map-loading-note">Загрузка карты...</div>
+              <span class="map-attribution" aria-hidden="true">Границы: Natural Earth</span>
             </div>
 
             <div class="installs-bottom-grid">
               <div class="installs-col">
                 <div class="installs-col-head">
                   <h3 id="installs-countries-title">Откуда установки сегодня</h3>
-                  <span class="panel-meta tabular" id="installs-countries-meta">0</span>
+                  <div class="segmented-bar segmented-bar-compact" role="tablist" aria-label="Группировка списка" id="installs-group-tabs">
+                    <button type="button" class="seg-tab is-active" role="tab" aria-selected="true" data-group-mode="regions">По регионам</button>
+                    <button type="button" class="seg-tab" role="tab" aria-selected="false" data-group-mode="countries">По странам</button>
+                  </div>
                 </div>
                 <div class="installs-countries-list" id="installs-countries-list"></div>
-                <p class="table-empty-note" id="installs-countries-empty" hidden>Сегодня установок по странам пока нет.</p>
+                <p class="table-empty-note" id="installs-countries-empty" hidden>Сегодня установок по регионам пока нет.</p>
               </div>
 
               <div class="installs-col">
@@ -1606,6 +1614,6 @@
   <!-- Всплывающее уведомление -->
   <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
 
-  <script src="./app.js?v=133" defer></script>
+  <script src="./app.js?v=134" defer></script>
 </body>
 </html>
