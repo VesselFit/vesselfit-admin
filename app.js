@@ -58,11 +58,28 @@
     { key: "dynamic_blocks_enabled", title: "Динамические UI-блоки (SDUI)", desc: "Показывать карточки, созданные в конструкторе SDK." },
     { key: "streak_freeze_enabled", title: "Покупка заморозки в магазине", desc: "Отображать карточку заморозки стрика в StoreScreen." },
     { key: "food_scanner_enabled", title: "ИИ-сканер еды", desc: "Доступность сканера блюд по фото." },
+    { key: "barcode_scanner_enabled", title: "Сканер штрихкодов", desc: "Режим сканирования штрихкода упаковки в камере." },
+    { key: "water_scanner_enabled", title: "Сканер напитков и воды", desc: "Определение объёма воды и напитков по фото." },
+    { key: "food_dataset_optin_enabled", title: "Сбор фото на обучение (Opt-In)", desc: "Опциональная галочка согласия на помощь ИИ в профиле." },
     { key: "camera_workouts_enabled", title: "Тренировки с камерой", desc: "Подсчёт упражнений через MediaPipe Pose." },
     { key: "store_enabled", title: "Магазин Флинта", desc: "Доступность раздела магазина." },
     { key: "chat_enabled", title: "ИИ-тренер (чат)", desc: "Доступность чата с локальной моделью." },
     { key: "gifts_enabled", title: "Экран распаковки подарков", desc: "Анимация коробки при получении наград." }
   ];
+
+  var DEFAULT_SCANNER_CONFIG = {
+    max_pass2_budget: 2,
+    enable_soup_pass2: true,
+    enable_mince_pass2: true,
+    enable_cutlet_pass2: true,
+    enable_porridge_pass2: true,
+    enable_cooking_modifiers: true,
+    enable_packaged_ocr: true,
+    enable_online_off_fallback: true,
+    prompts: {},
+    piece_unit_weight_overrides: {},
+    dish_nutrition_overrides: {}
+  };
 
   var BLOCK_ACTION_LABELS = {
     none: "Без действия",
@@ -133,11 +150,15 @@
         workout_bonus_coins: 0,
         skin_prices: Object.assign({}, DEFAULT_SKIN_PRICES)
       },
-      dynamic_blocks: []
+      dynamic_blocks: [],
+      scanner_config: JSON.parse(JSON.stringify(DEFAULT_SCANNER_CONFIG))
     },
     notifications: [],
     notifTargetMode: "all",
     chartMode: "dau",
+    mapMode: "today",
+    worldAtlas: null,
+    worldAtlasPromise: null,
     news: [],
     newsFilter: "all",
     audit: [],
@@ -680,6 +701,27 @@
     var wau = stats.wau_7d || 0;
     var mau = stats.mau_30d || 0;
 
+    var instToday = stats.installs_today || 0;
+    var inst7d = stats.installs_7d || 0;
+    var instTotal = stats.installs_total || 0;
+    var todayByCountry = stats.installs_today_by_country || [];
+    var allByCountry = stats.installs_all_by_country || [];
+    var todayCodes = todayByCountry.filter(function (c) { return !!c.code; });
+    var allCodes = allByCountry.filter(function (c) { return !!c.code; });
+
+    var elInstToday = document.getElementById("kpi-installs-today");
+    var elInstSub = document.getElementById("kpi-installs-sub");
+    var elCntToday = document.getElementById("kpi-countries-today");
+    var elCntSub = document.getElementById("kpi-countries-sub");
+    if (elInstToday) elInstToday.textContent = String(instToday);
+    if (elInstSub) elInstSub.textContent = "За 7 д: " + inst7d + " · Всего: " + instTotal;
+    if (elCntToday) elCntToday.textContent = String(todayCodes.length);
+    if (elCntSub) {
+      elCntSub.textContent = todayCodes.length > 0
+        ? todayCodes.slice(0, 3).map(function (c) { return c.name; }).join(", ")
+        : "Всего стран: " + allCodes.length;
+    }
+
     document.getElementById("kpi-dau-today").textContent = String(dau);
     document.getElementById("kpi-wau-mau").textContent = "WAU: " + wau + " · MAU: " + mau;
 
@@ -709,6 +751,7 @@
     if (navNews) navNews.textContent = String(stats.news_total || 0);
 
     renderSelectedOverviewChart(stats);
+    renderInstallsMapSection(stats);
 
     if (svc) {
       setStatusCell("svc-ydb", svc.ydb_connected ? "Подключена (Serverless)" : "Нет соединения", svc.ydb_connected ? "tone-ok" : "tone-danger");
@@ -735,7 +778,11 @@
     var activity = stats.activity_by_day || [];
     var series = [];
 
-    if (state.chartMode === "workouts") {
+    if (state.chartMode === "installs") {
+      if (titleEl) titleEl.textContent = "Установки за 14 дней";
+      if (summaryEl) summaryEl.textContent = "Всего установок: " + (stats.installs_total || 0);
+      series = stats.installs_by_day || [];
+    } else if (state.chartMode === "workouts") {
       if (titleEl) titleEl.textContent = "Тренировки за 14 дней";
       if (summaryEl) summaryEl.textContent = "Всего: " + (stats.workouts_total || 0);
       series = activity.map(function (pt) {
@@ -859,6 +906,641 @@
 
     wrap.appendChild(svg);
   }
+
+  // =====================================================
+  // Рендер 1.5: Интерактивная карта мира установок (100% оффлайн TopoJSON)
+  // =====================================================
+  var ISO_NUM_TO_ALPHA2 = {
+    "004": "AF", "008": "AL", "012": "DZ", "024": "AO", "031": "AZ", "032": "AR", "036": "AU", "040": "AT",
+    "044": "BS", "050": "BD", "051": "AM", "056": "BE", "064": "BT", "068": "BO", "070": "BA", "072": "BW",
+    "076": "BR", "084": "BZ", "090": "SB", "096": "BN", "100": "BG", "104": "MM", "108": "BI", "112": "BY",
+    "116": "KH", "120": "CM", "124": "CA", "140": "CF", "144": "LK", "148": "TD", "152": "CL", "156": "CN",
+    "158": "TW", "170": "CO", "178": "CG", "180": "CD", "188": "CR", "191": "HR", "192": "CU", "196": "CY",
+    "203": "CZ", "204": "BJ", "208": "DK", "214": "DO", "218": "EC", "222": "SV", "226": "GQ", "231": "ET",
+    "232": "ER", "233": "EE", "238": "FK", "242": "FJ", "246": "FI", "250": "FR", "260": "TF", "262": "DJ",
+    "266": "GA", "268": "GE", "270": "GM", "275": "PS", "276": "DE", "288": "GH", "300": "GR", "304": "GL",
+    "320": "GT", "324": "GN", "328": "GY", "332": "HT", "340": "HN", "348": "HU", "352": "IS", "356": "IN",
+    "360": "ID", "364": "IR", "368": "IQ", "372": "IE", "376": "IL", "380": "IT", "384": "CI", "388": "JM",
+    "392": "JP", "398": "KZ", "400": "JO", "404": "KE", "408": "KP", "410": "KR", "414": "KW", "417": "KG",
+    "418": "LA", "422": "LB", "426": "LS", "428": "LV", "430": "LR", "434": "LY", "440": "LT", "442": "LU",
+    "450": "MG", "454": "MW", "458": "MY", "466": "ML", "478": "MR", "484": "MX", "496": "MN", "498": "MD",
+    "499": "ME", "504": "MA", "508": "MZ", "512": "OM", "516": "NA", "524": "NP", "528": "NL", "540": "NC",
+    "548": "VU", "554": "NZ", "558": "NI", "562": "NE", "566": "NG", "578": "NO", "586": "PK", "591": "PA",
+    "598": "PG", "600": "PY", "604": "PE", "608": "PH", "616": "PL", "620": "PT", "624": "GW", "626": "TL",
+    "630": "PR", "634": "QA", "642": "RO", "643": "RU", "646": "RW", "682": "SA", "686": "SN", "688": "RS",
+    "694": "SL", "703": "SK", "704": "VN", "705": "SI", "706": "SO", "710": "ZA", "716": "ZW", "724": "ES",
+    "728": "SS", "729": "SD", "732": "EH", "740": "SR", "748": "SZ", "752": "SE", "756": "CH", "760": "SY",
+    "762": "TJ", "764": "TH", "768": "TG", "780": "TT", "784": "AE", "788": "TN", "792": "TR", "795": "TM",
+    "800": "UG", "804": "UA", "807": "MK", "818": "EG", "826": "GB", "834": "TZ", "840": "US", "854": "BF",
+    "858": "UY", "860": "UZ", "862": "VE", "887": "YE", "894": "ZM"
+  };
+
+  var COUNTRY_RU_BY_ALPHA2 = {
+    RU: "Россия", KZ: "Казахстан", BY: "Беларусь", UA: "Украина", UZ: "Узбекистан", KG: "Кыргызстан",
+    TJ: "Таджикистан", TM: "Туркменистан", AM: "Армения", AZ: "Азербайджан", GE: "Грузия", MD: "Молдова",
+    EE: "Эстония", LV: "Латвия", LT: "Литва", DE: "Германия", FR: "Франция", GB: "Великобритания",
+    IT: "Италия", ES: "Испания", PT: "Португалия", PL: "Польша", NL: "Нидерланды", BE: "Бельгия",
+    CH: "Швейцария", AT: "Австрия", CZ: "Чехия", SK: "Словакия", HU: "Венгрия", RO: "Румыния",
+    BG: "Болгария", RS: "Сербия", HR: "Хорватия", SI: "Словения", BA: "Босния и Герцеговина", ME: "Черногория",
+    MK: "Северная Македония", AL: "Албания", GR: "Греция", SE: "Швеция", NO: "Норвегия", FI: "Финляндия",
+    DK: "Дания", IS: "Исландия", IE: "Ирландия", LU: "Люксембург", TR: "Турция", CY: "Кипр",
+    IL: "Израиль", AE: "ОАЭ", SA: "Саудовская Аравия", QA: "Катар", KW: "Кувейт", OM: "Оман",
+    JO: "Иордания", LB: "Ливан", IQ: "Ирак", IR: "Иран", SY: "Сирия", YE: "Йемен",
+    US: "США", CA: "Канада", MX: "Мексика", BR: "Бразилия", AR: "Аргентина", CL: "Чили",
+    CO: "Колумбия", PE: "Перу", VE: "Венесуэла", EC: "Эквадор", BO: "Боливия", PY: "Парагвай",
+    UY: "Уругвай", CU: "Куба", DO: "Доминикана", CN: "Китай", JP: "Япония", KR: "Южная Корея",
+    KP: "КНДР", MN: "Монголия", TW: "Тайвань", IN: "Индия", PK: "Пакистан", AF: "Афганистан",
+    BD: "Бангладеш", NP: "Непал", LK: "Шри-Ланка", MM: "Мьянма", TH: "Таиланд", VN: "Вьетнам",
+    LA: "Лаос", KH: "Камбоджа", MY: "Малайзия", ID: "Индонезия", PH: "Филиппины", AU: "Австралия",
+    NZ: "Новая Зеландия", EG: "Египет", MA: "Марокко", DZ: "Алжир", TN: "Тунис", LY: "Ливия",
+    ZA: "ЮАР", NG: "Нигерия", KE: "Кения", ET: "Эфиопия", GH: "Гана", GL: "Гренландия"
+  };
+
+  // Визуальные точки-якоря для пульсирующих маркеров (чтобы у стран с Аляской/Чукоткой/островами точка стояла ровно в центре материка)
+  var COUNTRY_ANCHOR_LL = {
+    RU: [90, 61],
+    US: [-98, 39],
+    CA: [-106, 56],
+    KZ: [67, 48],
+    BY: [28, 53.7],
+    UA: [31.2, 48.8],
+    UZ: [64.5, 41.4],
+    DE: [10.4, 51.2],
+    FR: [2.4, 46.6],
+    GB: [-2.5, 54.0],
+    ES: [-3.7, 40.4],
+    IT: [12.5, 42.8],
+    PL: [19.4, 52.0],
+    TR: [35.0, 39.0],
+    CN: [104.2, 35.8],
+    JP: [138.2, 36.5],
+    KR: [127.8, 36.3],
+    IN: [79.0, 22.5],
+    BR: [-51.9, -14.2],
+    AU: [134.0, -25.2],
+    ID: [113.9, -2.5],
+    NO: [10.5, 61.5],
+    SE: [16.5, 62.5],
+    FI: [26.0, 64.0],
+    NZ: [172.5, -41.5],
+    AE: [54.3, 24.1],
+    GE: [43.5, 42.2],
+    AM: [45.0, 40.2],
+    AZ: [47.6, 40.3]
+  };
+
+  function countryCodeBadgeText(alpha2) {
+    var code = String(alpha2 || "").trim().toUpperCase();
+    return /^[A-Z]{2}$/.test(code) ? code : "??";
+  }
+
+  function pluralRu(n, one, few, many) {
+    var v = Math.abs(parseInt(n, 10) || 0) % 100;
+    var v1 = v % 10;
+    if (v >= 11 && v <= 19) return many;
+    if (v1 === 1) return one;
+    if (v1 >= 2 && v1 <= 4) return few;
+    return many;
+  }
+
+  // Проекция Natural Earth I (официальные коэффициенты Тома Паттерсона)
+  var MAP_W = 960;
+  var MAP_H = 470;
+  var MAP_MIN_LAT = -58;
+  var MAP_MAX_LAT = 83.6;
+  function projectNaturalEarthRaw(lon, lat) {
+    var clampedLat = Math.max(MAP_MIN_LAT, Math.min(MAP_MAX_LAT, lat));
+    var phi = (clampedLat * Math.PI) / 180;
+    var lam = (lon * Math.PI) / 180;
+    var phi2 = phi * phi;
+    var phi4 = phi2 * phi2;
+    var x = lam * (0.870700 - 0.131979 * phi2 + phi4 * (-0.013791 + phi4 * (0.003971 * phi2 - 0.001529 * phi4)));
+    var y = phi * (1.007226 + phi2 * (0.015085 + phi4 * (-0.044475 + 0.028874 * phi2 - 0.005916 * phi4)));
+    return [x, y];
+  }
+
+  var NE_TOP_Y = projectNaturalEarthRaw(0, MAP_MAX_LAT)[1];
+  var NE_BOT_Y = projectNaturalEarthRaw(0, MAP_MIN_LAT)[1];
+  var NE_MAX_X = projectNaturalEarthRaw(180, 0)[0];
+  var MAP_PAD_X = 12;
+  var MAP_PAD_Y = 10;
+  var MAP_SCALE = Math.min((MAP_W - MAP_PAD_X * 2) / (NE_MAX_X * 2), (MAP_H - MAP_PAD_Y * 2) / (NE_TOP_Y - NE_BOT_Y));
+  var MAP_OFFSET_X = MAP_W / 2;
+  var MAP_OFFSET_Y = MAP_PAD_Y + (MAP_H - MAP_PAD_Y * 2 - (NE_TOP_Y - NE_BOT_Y) * MAP_SCALE) / 2 + NE_TOP_Y * MAP_SCALE;
+
+  function projectNaturalEarth(lon, lat) {
+    var p = projectNaturalEarthRaw(lon, lat);
+    return [
+      MAP_OFFSET_X + p[0] * MAP_SCALE,
+      MAP_OFFSET_Y - p[1] * MAP_SCALE
+    ];
+  }
+
+  function decodeTopoArcs(topo) {
+    var transform = topo.transform || { scale: [1, 1], translate: [0, 0] };
+    var sx = transform.scale[0];
+    var sy = transform.scale[1];
+    var tx = transform.translate[0];
+    var ty = transform.translate[1];
+    return (topo.arcs || []).map(function (arc) {
+      var x = 0;
+      var y = 0;
+      var pts = [];
+      for (var i = 0; i < arc.length; i++) {
+        x += arc[i][0];
+        y += arc[i][1];
+        pts.push([x * sx + tx, y * sy + ty]);
+      }
+      return pts;
+    });
+  }
+
+  function stitchTopoRing(arcIndexes, decodedArcs) {
+    var ring = [];
+    for (var i = 0; i < arcIndexes.length; i++) {
+      var idx = arcIndexes[i];
+      var reversed = idx < 0;
+      var arc = decodedArcs[reversed ? ~idx : idx];
+      if (!arc) continue;
+      var start = i === 0 ? 0 : 1;
+      if (reversed) {
+        for (var j = arc.length - 1 - start; j >= 0; j--) {
+          ring.push(arc[j]);
+        }
+      } else {
+        for (var k = start; k < arc.length; k++) {
+          ring.push(arc[k]);
+        }
+      }
+    }
+    return ring;
+  }
+
+  function buildWorldAtlasFeatures(topo) {
+    var decodedArcs = decodeTopoArcs(topo);
+    var geometries = (topo.objects && topo.objects.countries && topo.objects.countries.geometries) || [];
+    var features = [];
+
+    for (var i = 0; i < geometries.length; i++) {
+      var g = geometries[i];
+      var rawId = g.id === null || g.id === undefined ? "" : String(g.id).padStart(3, "0");
+      if (rawId === "010") continue; // Скрываем Антарктиду для более крупного и чистого мира
+
+      var alpha2 = ISO_NUM_TO_ALPHA2[rawId] || "";
+      var engName = (g.properties && g.properties.name) || alpha2 || "Неизвестно";
+      var ruName = COUNTRY_RU_BY_ALPHA2[alpha2] || engName;
+
+      var polygons = [];
+      if (g.type === "Polygon") {
+        polygons = [g.arcs.map(function (r) { return stitchTopoRing(r, decodedArcs); })];
+      } else if (g.type === "MultiPolygon") {
+        polygons = g.arcs.map(function (poly) {
+          return poly.map(function (r) { return stitchTopoRing(r, decodedArcs); });
+        });
+      }
+
+      var pathParts = [];
+      var bestArea = -1;
+      var bestCenter = null;
+
+      for (var pIdx = 0; pIdx < polygons.length; pIdx++) {
+        var rings = polygons[pIdx];
+        for (var rIdx = 0; rIdx < rings.length; rIdx++) {
+          var ring = rings[rIdx];
+          if (!ring || ring.length < 2) continue;
+
+          var prevLon = ring[0][0];
+          var firstPt = projectNaturalEarth(ring[0][0], ring[0][1]);
+          pathParts.push("M" + firstPt[0].toFixed(1) + "," + firstPt[1].toFixed(1));
+
+          var minX = firstPt[0], maxX = firstPt[0], minY = firstPt[1], maxY = firstPt[1];
+          var splitCount = 0;
+          for (var ptIdx = 1; ptIdx < ring.length; ptIdx++) {
+            var lon = ring[ptIdx][0];
+            var lat = ring[ptIdx][1];
+            var proj = projectNaturalEarth(lon, lat);
+            var jump = Math.abs(lon - prevLon) > 180;
+            if (jump) {
+              splitCount++;
+              pathParts.push("M" + proj[0].toFixed(1) + "," + proj[1].toFixed(1));
+            } else {
+              pathParts.push("L" + proj[0].toFixed(1) + "," + proj[1].toFixed(1));
+            }
+            if (proj[0] < minX) minX = proj[0];
+            if (proj[0] > maxX) maxX = proj[0];
+            if (proj[1] < minY) minY = proj[1];
+            if (proj[1] > maxY) maxY = proj[1];
+            prevLon = lon;
+          }
+          if (splitCount === 0) pathParts.push("Z");
+
+          if (rIdx === 0 && splitCount === 0) {
+            var area = (maxX - minX) * (maxY - minY);
+            if (area > bestArea) {
+              bestArea = area;
+              bestCenter = [(minX + maxX) / 2, (minY + maxY) / 2];
+            }
+          }
+        }
+      }
+
+      var anchorXY = null;
+      if (alpha2 && COUNTRY_ANCHOR_LL[alpha2]) {
+        anchorXY = projectNaturalEarth(COUNTRY_ANCHOR_LL[alpha2][0], COUNTRY_ANCHOR_LL[alpha2][1]);
+      } else {
+        anchorXY = bestCenter;
+      }
+
+      if (pathParts.length > 0) {
+        features.push({
+          id: rawId,
+          code: alpha2,
+          name: ruName,
+          d: pathParts.join(""),
+          anchor: anchorXY
+        });
+      }
+    }
+    return features;
+  }
+
+  function ensureWorldAtlasLoaded() {
+    if (state.worldAtlas) return Promise.resolve(state.worldAtlas);
+    if (state.worldAtlasPromise) return state.worldAtlasPromise;
+    state.worldAtlasPromise = fetch("./assets/countries-110m.json")
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (topo) {
+        state.worldAtlas = buildWorldAtlasFeatures(topo);
+        return state.worldAtlas;
+      })
+      .catch(function (err) {
+        state.worldAtlasPromise = null;
+        throw err;
+      });
+    return state.worldAtlasPromise;
+  }
+
+  function buildMapSphereAndGraticule(svg, svgNS) {
+    var sphereParts = [];
+    var lon;
+    var lat;
+    var pt;
+    for (lon = -180; lon <= 180; lon += 10) {
+      pt = projectNaturalEarth(lon, MAP_MAX_LAT);
+      sphereParts.push((lon === -180 ? "M" : "L") + pt[0].toFixed(1) + "," + pt[1].toFixed(1));
+    }
+    for (lat = MAP_MAX_LAT; lat >= MAP_MIN_LAT; lat -= 6) {
+      pt = projectNaturalEarth(180, lat);
+      sphereParts.push("L" + pt[0].toFixed(1) + "," + pt[1].toFixed(1));
+    }
+    for (lon = 180; lon >= -180; lon -= 10) {
+      pt = projectNaturalEarth(lon, MAP_MIN_LAT);
+      sphereParts.push("L" + pt[0].toFixed(1) + "," + pt[1].toFixed(1));
+    }
+    sphereParts.push("Z");
+    var sphere = document.createElementNS(svgNS, "path");
+    sphere.setAttribute("class", "map-sphere");
+    sphere.setAttribute("d", sphereParts.join(""));
+    svg.appendChild(sphere);
+
+    var gratParts = [];
+    [-30, 0, 30, 60].forEach(function (gLat) {
+      for (lon = -180; lon <= 180; lon += 10) {
+        pt = projectNaturalEarth(lon, gLat);
+        gratParts.push((lon === -180 ? "M" : "L") + pt[0].toFixed(1) + "," + pt[1].toFixed(1));
+      }
+    });
+    [-150, -120, -90, -60, -30, 0, 30, 60, 90, 120, 150].forEach(function (gLon) {
+      for (lat = MAP_MIN_LAT; lat <= MAP_MAX_LAT; lat += 6) {
+        pt = projectNaturalEarth(gLon, lat);
+        gratParts.push((lat === MAP_MIN_LAT ? "M" : "L") + pt[0].toFixed(1) + "," + pt[1].toFixed(1));
+      }
+    });
+    var grat = document.createElementNS(svgNS, "path");
+    grat.setAttribute("class", "map-graticule");
+    grat.setAttribute("d", gratParts.join(""));
+    svg.appendChild(grat);
+  }
+
+  function showMapTooltip(evt, feature, todayInfo, allInfo) {
+    var tip = document.getElementById("map-tooltip");
+    var stage = document.getElementById("world-map-stage");
+    if (!tip || !stage) return;
+
+    tip.textContent = "";
+    var titleEl = document.createElement("strong");
+    titleEl.textContent = (feature.code ? "[" + feature.code + "] " : "") + feature.name;
+    tip.appendChild(titleEl);
+
+    var tCnt = todayInfo ? todayInfo.count : 0;
+    var aCnt = allInfo ? allInfo.count : 0;
+
+    var line1 = document.createElement("div");
+    if (tCnt > 0) {
+      var accent = document.createElement("span");
+      accent.className = "map-tooltip-accent";
+      accent.textContent = "Сегодня: " + tCnt + " " + pluralRu(tCnt, "установка", "установки", "установок");
+      line1.appendChild(accent);
+    } else {
+      line1.textContent = "Сегодня: 0 установок";
+    }
+    tip.appendChild(line1);
+
+    var line2 = document.createElement("div");
+    line2.textContent = "За всё время: " + aCnt;
+    tip.appendChild(line2);
+
+    var citiesSource = (state.mapMode === "today" && todayInfo && todayInfo.cities && todayInfo.cities.length)
+      ? todayInfo.cities
+      : (allInfo && allInfo.cities ? allInfo.cities : []);
+    if (citiesSource.length > 0) {
+      var citiesEl = document.createElement("span");
+      citiesEl.className = "map-tooltip-cities";
+      citiesEl.textContent = citiesSource.map(function (ct) { return ct.name + ": " + ct.count; }).join(" · ");
+      tip.appendChild(citiesEl);
+    }
+
+    tip.removeAttribute("hidden");
+    var rect = stage.getBoundingClientRect();
+    var relX = evt.clientX - rect.left;
+    var relY = evt.clientY - rect.top;
+    var tipW = tip.offsetWidth || 180;
+    var tipH = tip.offsetHeight || 74;
+    var left = relX + 14;
+    var top = relY - tipH - 12;
+    if (left + tipW > rect.width - 8) left = Math.max(8, relX - tipW - 14);
+    if (top < 8) top = Math.min(rect.height - tipH - 8, relY + 14);
+    tip.style.left = Math.round(left) + "px";
+    tip.style.top = Math.round(top) + "px";
+  }
+
+  function hideMapTooltip() {
+    var tip = document.getElementById("map-tooltip");
+    if (tip) tip.setAttribute("hidden", "");
+  }
+
+  function renderInstallsMapSection(stats) {
+    if (!stats) return;
+    var isTodayMode = state.mapMode === "today";
+    var todayList = stats.installs_today_by_country || [];
+    var allList = stats.installs_all_by_country || [];
+    var activeList = isTodayMode ? todayList : allList;
+
+    var todayMap = {};
+    todayList.forEach(function (c) {
+      if (c.code) todayMap[c.code] = c;
+    });
+    var allMap = {};
+    var maxAll = 1;
+    allList.forEach(function (c) {
+      if (c.code) {
+        allMap[c.code] = c;
+        if (c.count > maxAll) maxAll = c.count;
+      }
+    });
+
+    var summaryEl = document.getElementById("installs-map-summary");
+    var instToday = stats.installs_today || 0;
+    var instTotal = stats.installs_total || 0;
+    var todayCountriesCnt = Object.keys(todayMap).length;
+    var allCountriesCnt = Object.keys(allMap).length;
+    if (summaryEl) {
+      summaryEl.textContent = isTodayMode
+        ? "Сегодня: " + instToday + " " + pluralRu(instToday, "установка", "установки", "установок") + " из " + todayCountriesCnt + " " + pluralRu(todayCountriesCnt, "страны", "стран", "стран")
+        : "За всё время: " + instTotal + " " + pluralRu(instTotal, "установка", "установки", "установок") + " из " + allCountriesCnt + " " + pluralRu(allCountriesCnt, "страны", "стран", "стран");
+    }
+
+    var hintEl = document.getElementById("map-active-hint");
+    if (hintEl) {
+      if (isTodayMode && instToday === 0) {
+        hintEl.textContent = "Сегодня новых установок пока нет — страны окрасятся оранжевым при первом запуске";
+        hintEl.removeAttribute("hidden");
+      } else {
+        hintEl.setAttribute("hidden", "");
+      }
+    }
+
+    // Обновляем легенду под активный режим («Сегодня» / «За всё время»)
+    var sw1 = document.getElementById("map-swatch-1");
+    var sw2 = document.getElementById("map-swatch-2");
+    var sw3 = document.getElementById("map-swatch-3");
+    var lg1 = document.getElementById("map-legend-1");
+    var lg2 = document.getElementById("map-legend-2");
+    var lg3 = document.getElementById("map-legend-3");
+    if (lg1 && lg2 && lg3 && sw1 && sw2 && sw3) {
+      if (isTodayMode) {
+        sw1.className = "map-swatch is-today";
+        sw2.className = "map-swatch is-past";
+        sw3.className = "map-swatch is-none";
+        lg1.textContent = "Сегодня установили";
+        lg2.textContent = "Были установки ранее";
+        lg3.textContent = "Нет установок";
+      } else {
+        sw1.className = "map-swatch is-today";
+        sw2.className = "map-swatch is-all-mid";
+        sw3.className = "map-swatch is-past";
+        lg1.textContent = "Лидеры (от 60%)";
+        lg2.textContent = "Средняя доля (25–59%)";
+        lg3.textContent = "Мало установок (<25%)";
+      }
+    }
+
+    // 1. Список стран под картой
+    var countriesTitle = document.getElementById("installs-countries-title");
+    var countriesMeta = document.getElementById("installs-countries-meta");
+    var countriesListEl = document.getElementById("installs-countries-list");
+    var countriesEmptyEl = document.getElementById("installs-countries-empty");
+    if (countriesTitle) countriesTitle.textContent = isTodayMode ? "Откуда установки сегодня" : "Откуда установки за всё время";
+    if (countriesMeta) countriesMeta.textContent = String(activeList.length);
+    if (countriesListEl) {
+      countriesListEl.textContent = "";
+      if (!activeList.length) {
+        if (countriesEmptyEl) {
+          countriesEmptyEl.textContent = isTodayMode
+            ? "Сегодня установок по странам пока нет."
+            : "Установок ещё не зафиксировано.";
+          countriesEmptyEl.removeAttribute("hidden");
+        }
+      } else {
+        if (countriesEmptyEl) countriesEmptyEl.setAttribute("hidden", "");
+        var totalForPct = activeList.reduce(function (acc, it) { return acc + (it.count || 0); }, 0) || 1;
+        activeList.slice(0, 8).forEach(function (item) {
+          var pct = Math.max(2, Math.round(((item.count || 0) / totalForPct) * 100));
+          var isTodayCountry = !!item.code && !!todayMap[item.code];
+          var row = document.createElement("div");
+          row.className = "country-row" + (isTodayCountry ? " is-today" : "");
+
+          var top = document.createElement("div");
+          top.className = "country-row-top";
+
+          var nameWrap = document.createElement("span");
+          nameWrap.className = "country-row-name";
+          var flagEl = document.createElement("span");
+          flagEl.className = "country-row-flag";
+          flagEl.textContent = item.code ? countryCodeBadgeText(item.code) : "—";
+          var nameText = document.createElement("span");
+          nameText.textContent = item.name || item.code || "Не определено";
+          nameWrap.appendChild(flagEl);
+          nameWrap.appendChild(nameText);
+
+          var countEl = document.createElement("span");
+          countEl.className = "country-row-count tabular";
+          countEl.textContent = (item.count || 0) + " (" + Math.round(((item.count || 0) / totalForPct) * 100) + "%)";
+
+          top.appendChild(nameWrap);
+          top.appendChild(countEl);
+          row.appendChild(top);
+
+          var bar = document.createElement("div");
+          bar.className = "country-row-bar";
+          var fill = document.createElement("span");
+          fill.style.width = pct + "%";
+          bar.appendChild(fill);
+          row.appendChild(bar);
+
+          if (item.cities && item.cities.length > 0) {
+            var citiesEl = document.createElement("div");
+            citiesEl.className = "country-row-cities";
+            citiesEl.textContent = item.cities.map(function (c) { return c.name + ": " + c.count; }).join(" · ");
+            row.appendChild(citiesEl);
+          }
+
+          countriesListEl.appendChild(row);
+        });
+      }
+    }
+
+    // 2. Таблица последних установок
+    var recentBody = document.getElementById("installs-recent-body");
+    var recentEmpty = document.getElementById("installs-recent-empty");
+    var recentList = stats.installs_recent || [];
+    if (recentBody) {
+      recentBody.textContent = "";
+      if (!recentList.length) {
+        if (recentEmpty) recentEmpty.removeAttribute("hidden");
+      } else {
+        if (recentEmpty) recentEmpty.setAttribute("hidden", "");
+        recentList.slice(0, 8).forEach(function (rec) {
+          var tr = document.createElement("tr");
+
+          var tdTime = document.createElement("td");
+          tdTime.className = "tabular";
+          tdTime.textContent = formatDateTime(rec.first_seen_at);
+
+          var tdWhere = document.createElement("td");
+          var badge = document.createElement("span");
+          badge.className = "country-row-flag";
+          badge.style.marginRight = "6px";
+          badge.textContent = rec.country_code ? countryCodeBadgeText(rec.country_code) : "—";
+          tdWhere.appendChild(badge);
+          var placeText = (rec.country_name || "Не определено") + (rec.city ? " · " + rec.city : "");
+          tdWhere.appendChild(document.createTextNode(placeText));
+
+          var tdVer = document.createElement("td");
+          tdVer.className = "tabular";
+          tdVer.textContent = rec.app_version ? "v" + rec.app_version : "—";
+
+          var tdDev = document.createElement("td");
+          tdDev.textContent = rec.device_model || "—";
+
+          tr.appendChild(tdTime);
+          tr.appendChild(tdWhere);
+          tr.appendChild(tdVer);
+          tr.appendChild(tdDev);
+          recentBody.appendChild(tr);
+        });
+      }
+    }
+
+    // 3. SVG-карта мира
+    var svg = document.getElementById("installs-world-map");
+    var loadNote = document.getElementById("map-loading-note");
+    if (!svg) return;
+
+    ensureWorldAtlasLoaded()
+      .then(function (features) {
+        if (loadNote) loadNote.setAttribute("hidden", "");
+        var svgNS = "http://www.w3.org/2000/svg";
+        svg.textContent = "";
+        buildMapSphereAndGraticule(svg, svgNS);
+
+        var countriesGroup = document.createElementNS(svgNS, "g");
+        var pulsesGroup = document.createElementNS(svgNS, "g");
+
+        features.forEach(function (f) {
+          var tInfo = f.code ? todayMap[f.code] : null;
+          var aInfo = f.code ? allMap[f.code] : null;
+          var cls = "country-path";
+
+          if (isTodayMode) {
+            if (tInfo && tInfo.count > 0) {
+              cls += " country-today";
+            } else if (aInfo && aInfo.count > 0) {
+              cls += " country-past";
+            }
+          } else if (aInfo && aInfo.count > 0) {
+            var ratio = aInfo.count / maxAll;
+            if (ratio >= 0.6) cls += " country-all-high";
+            else if (ratio >= 0.25) cls += " country-all-mid";
+            else cls += " country-all-low";
+          }
+
+          var pathEl = document.createElementNS(svgNS, "path");
+          pathEl.setAttribute("class", cls);
+          pathEl.setAttribute("d", f.d);
+          if (f.code) pathEl.setAttribute("data-country-code", f.code);
+          pathEl.addEventListener("mousemove", function (evt) {
+            showMapTooltip(evt, f, tInfo, aInfo);
+          });
+          pathEl.addEventListener("mouseleave", hideMapTooltip);
+          countriesGroup.appendChild(pathEl);
+
+          // Пульсирующая точка на каждой стране с установками сегодня
+          var showPulse = isTodayMode ? (tInfo && tInfo.count > 0) : (aInfo && aInfo.count > 0);
+          if (showPulse && f.anchor) {
+            var ax = f.anchor[0].toFixed(1);
+            var ay = f.anchor[1].toFixed(1);
+            var ring = document.createElementNS(svgNS, "circle");
+            ring.setAttribute("class", "map-pulse-ring");
+            ring.setAttribute("cx", ax);
+            ring.setAttribute("cy", ay);
+            ring.setAttribute("r", isTodayMode ? "5.5" : "4");
+            pulsesGroup.appendChild(ring);
+
+            var dot = document.createElementNS(svgNS, "circle");
+            dot.setAttribute("class", "map-pulse-dot");
+            dot.setAttribute("cx", ax);
+            dot.setAttribute("cy", ay);
+            dot.setAttribute("r", isTodayMode ? "3.8" : "2.8");
+            pulsesGroup.appendChild(dot);
+          }
+        });
+
+        svg.appendChild(countriesGroup);
+        svg.appendChild(pulsesGroup);
+      })
+      .catch(function (err) {
+        if (loadNote) {
+          loadNote.textContent = "Не удалось загрузить векторную карту мира (" + (err && err.message ? err.message : "ошибка") + ")";
+          loadNote.removeAttribute("hidden");
+        }
+      });
+  }
+
+  document.querySelectorAll("#map-mode-tabs .seg-tab").forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      state.mapMode = tab.getAttribute("data-map-mode") || "today";
+      document.querySelectorAll("#map-mode-tabs .seg-tab").forEach(function (t) {
+        var active = t === tab;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", active ? "true" : "false");
+      });
+      renderInstallsMapSection(state.stats);
+    });
+  });
 
   // =====================================================
   // Рендер 2: Пользователи (стрики, тренировки, монеты, LiveOps)
@@ -1374,6 +2056,7 @@
     if (!cfg) return;
     var econ = cfg.economy_rules || {};
     var prices = Object.assign({}, DEFAULT_SKIN_PRICES, econ.skin_prices || {});
+    var sc = cfg.scanner_config || {};
     state.sdkDraft = {
       remote_strings: Object.assign({}, cfg.remote_strings || {}),
       feature_flags: Object.assign({}, cfg.feature_flags || {}),
@@ -1385,7 +2068,20 @@
       },
       dynamic_blocks: Array.isArray(cfg.dynamic_blocks)
         ? cfg.dynamic_blocks.map(function (b) { return Object.assign({}, b); })
-        : []
+        : [],
+      scanner_config: {
+        max_pass2_budget: sc.max_pass2_budget != null ? Number(sc.max_pass2_budget) : 2,
+        enable_soup_pass2: sc.enable_soup_pass2 !== false,
+        enable_mince_pass2: sc.enable_mince_pass2 !== false,
+        enable_cutlet_pass2: sc.enable_cutlet_pass2 !== false,
+        enable_porridge_pass2: sc.enable_porridge_pass2 !== false,
+        enable_cooking_modifiers: sc.enable_cooking_modifiers !== false,
+        enable_packaged_ocr: sc.enable_packaged_ocr !== false,
+        enable_online_off_fallback: sc.enable_online_off_fallback !== false,
+        prompts: Object.assign({}, sc.prompts || {}),
+        piece_unit_weight_overrides: Object.assign({}, sc.piece_unit_weight_overrides || {}),
+        dish_nutrition_overrides: Object.assign({}, sc.dish_nutrition_overrides || {})
+      }
     };
     setSdkDirty(false);
     renderSdkAllPanels();
@@ -1421,7 +2117,128 @@
     syncSdkBlockPreview();
     renderSdkStringsPanel();
     renderSdkEconomyAndFlagsPanel();
+    renderSdkScannerPanel();
     syncSdkJsonEditor();
+  }
+
+  var SCANNER_PROMPT_INPUT_MAP = [
+    { id: "sdk-prompt-food", key: "food_prompt" },
+    { id: "sdk-prompt-cutlet", key: "contrastive_cutlet_prompt" },
+    { id: "sdk-prompt-porridge", key: "contrastive_porridge_prompt" },
+    { id: "sdk-prompt-soup", key: "contrastive_soup_prompt" },
+    { id: "sdk-prompt-pasta", key: "contrastive_pasta_prompt" },
+    { id: "sdk-prompt-desc", key: "detailed_free_desc_prompt" }
+  ];
+
+  function renderSdkScannerPanel() {
+    var sc = state.sdkDraft.scanner_config || DEFAULT_SCANNER_CONFIG;
+    var setVal = function (id, val) {
+      var el = document.getElementById(id);
+      if (el) el.value = val;
+    };
+    var setChk = function (id, val) {
+      var el = document.getElementById(id);
+      if (el) el.checked = Boolean(val);
+    };
+    setVal("sdk-sc-pass2-budget", String(sc.max_pass2_budget != null ? sc.max_pass2_budget : 2));
+    setChk("sdk-sc-soup", sc.enable_soup_pass2 !== false);
+    setChk("sdk-sc-mince", sc.enable_mince_pass2 !== false);
+    setChk("sdk-sc-cutlet", sc.enable_cutlet_pass2 !== false);
+    setChk("sdk-sc-porridge", sc.enable_porridge_pass2 !== false);
+    setChk("sdk-sc-modifiers", sc.enable_cooking_modifiers !== false);
+    setChk("sdk-sc-ocr", sc.enable_packaged_ocr !== false);
+    setChk("sdk-sc-off", sc.enable_online_off_fallback !== false);
+
+    var pw = sc.piece_unit_weight_overrides || {};
+    var dn = sc.dish_nutrition_overrides || {};
+    setVal("sdk-sc-piece-weights", Object.keys(pw).length ? JSON.stringify(pw, null, 2) : "{}");
+    setVal("sdk-sc-dish-nutrition", Object.keys(dn).length ? JSON.stringify(dn, null, 2) : "{}");
+
+    var prompts = sc.prompts || {};
+    SCANNER_PROMPT_INPUT_MAP.forEach(function (item) {
+      setVal(item.id, prompts[item.key] || "");
+    });
+    var errEl = document.getElementById("sdk-sc-json-error");
+    if (errEl) errEl.setAttribute("hidden", "");
+  }
+
+  function readScannerPanelIntoDraft(showErrors) {
+    var sc = state.sdkDraft.scanner_config || JSON.parse(JSON.stringify(DEFAULT_SCANNER_CONFIG));
+    var budgetEl = document.getElementById("sdk-sc-pass2-budget");
+    if (budgetEl) {
+      sc.max_pass2_budget = Math.max(0, Math.min(4, parseInt(budgetEl.value, 10) || 0));
+    }
+    var readChk = function (id, fallback) {
+      var el = document.getElementById(id);
+      return el ? Boolean(el.checked) : fallback;
+    };
+    sc.enable_soup_pass2 = readChk("sdk-sc-soup", true);
+    sc.enable_mince_pass2 = readChk("sdk-sc-mince", true);
+    sc.enable_cutlet_pass2 = readChk("sdk-sc-cutlet", true);
+    sc.enable_porridge_pass2 = readChk("sdk-sc-porridge", true);
+    sc.enable_cooking_modifiers = readChk("sdk-sc-modifiers", true);
+    sc.enable_packaged_ocr = readChk("sdk-sc-ocr", true);
+    sc.enable_online_off_fallback = readChk("sdk-sc-off", true);
+
+    var prompts = {};
+    SCANNER_PROMPT_INPUT_MAP.forEach(function (item) {
+      var el = document.getElementById(item.id);
+      var txt = el ? el.value.trim() : "";
+      if (txt) prompts[item.key] = txt;
+    });
+    sc.prompts = prompts;
+
+    var errEl = document.getElementById("sdk-sc-json-error");
+    try {
+      var pwEl = document.getElementById("sdk-sc-piece-weights");
+      var dnEl = document.getElementById("sdk-sc-dish-nutrition");
+      var pwRaw = pwEl && pwEl.value.trim() ? JSON.parse(pwEl.value) : {};
+      var dnRaw = dnEl && dnEl.value.trim() ? JSON.parse(dnEl.value) : {};
+      if (!pwRaw || typeof pwRaw !== "object" || Array.isArray(pwRaw)) {
+        throw new Error("piece_unit_weight_overrides должен быть JSON-объектом");
+      }
+      if (!dnRaw || typeof dnRaw !== "object" || Array.isArray(dnRaw)) {
+        throw new Error("dish_nutrition_overrides должен быть JSON-объектом");
+      }
+      sc.piece_unit_weight_overrides = pwRaw;
+      sc.dish_nutrition_overrides = dnRaw;
+      if (errEl) errEl.setAttribute("hidden", "");
+      state.sdkDraft.scanner_config = sc;
+      return true;
+    } catch (e) {
+      if (showErrors && errEl) {
+        errEl.textContent = "Ошибка JSON сканера: " + e.message;
+        errEl.removeAttribute("hidden");
+      }
+      return false;
+    }
+  }
+
+  [
+    "sdk-sc-pass2-budget", "sdk-sc-soup", "sdk-sc-mince", "sdk-sc-cutlet",
+    "sdk-sc-porridge", "sdk-sc-modifiers", "sdk-sc-ocr", "sdk-sc-off",
+    "sdk-prompt-food", "sdk-prompt-cutlet", "sdk-prompt-porridge",
+    "sdk-prompt-soup", "sdk-prompt-pasta", "sdk-prompt-desc"
+  ].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("change", function () {
+        readScannerPanelIntoDraft(false);
+        setSdkDirty(true);
+        syncSdkJsonEditor();
+      });
+    }
+  });
+
+  var sdkScApplyBtn = document.getElementById("sdk-sc-apply-json-btn");
+  if (sdkScApplyBtn) {
+    sdkScApplyBtn.addEventListener("click", function () {
+      if (readScannerPanelIntoDraft(true)) {
+        setSdkDirty(true);
+        syncSdkJsonEditor();
+        showToast("JSON сканера проверен. Нажмите «Опубликовать в приложение».", "success");
+      }
+    });
   }
 
   function syncSdkBlockPreview() {
@@ -1985,7 +2802,12 @@
   var sdkPublishBtn = document.getElementById("sdk-publish-btn");
   if (sdkPublishBtn) {
     sdkPublishBtn.addEventListener("click", function () {
-      if (state.sdkSubTab === "json") {
+      if (state.sdkSubTab === "scanner") {
+        if (!readScannerPanelIntoDraft(true)) {
+          showToast("Исправьте синтаксическую ошибку в JSON сканера перед публикацией", "error");
+          return;
+        }
+      } else if (state.sdkSubTab === "json") {
         var parsed = parseSdkJsonEditor();
         if (!parsed) {
           showToast("Исправьте синтаксическую ошибку в JSON перед публикацией", "error");
@@ -2001,7 +2823,8 @@
           remote_strings: state.sdkDraft.remote_strings,
           feature_flags: state.sdkDraft.feature_flags,
           economy_rules: state.sdkDraft.economy_rules,
-          dynamic_blocks: state.sdkDraft.dynamic_blocks
+          dynamic_blocks: state.sdkDraft.dynamic_blocks,
+          scanner_config: state.sdkDraft.scanner_config
         }
       })
         .then(function (data) {
@@ -2582,14 +3405,55 @@
   // =====================================================
   // Рендер 4: Конфигурация приложения
   // =====================================================
+  function updateVersionGateHint() {
+    var el = document.getElementById("cfg-update-summary");
+    if (!el) return;
+    var forceOn = document.getElementById("cfg-force-update-enabled").checked;
+    var softOn = document.getElementById("cfg-soft-update-enabled").checked;
+    var minCode = parseInt(document.getElementById("cfg-min-version-code").value, 10) || 1;
+    var latestCode = parseInt(document.getElementById("cfg-latest-version-code").value, 10) || 1;
+    var latestName = (document.getElementById("cfg-latest-version-name").value || "").trim();
+    if (forceOn) {
+      el.textContent = "Force Update ВКЛ: все версии с versionCode < " + minCode + " будут заблокированы до обновления" + (latestName ? " на v" + latestName : "") + ".";
+    } else if (softOn) {
+      el.textContent = "Мягкое напоминание ВКЛ: пользователям с versionCode < " + latestCode + " предложит обновиться.";
+    } else {
+      el.textContent = "Проверка устаревших версий выключена.";
+    }
+  }
+
+  ["cfg-force-update-enabled", "cfg-soft-update-enabled", "cfg-min-version-code", "cfg-latest-version-code", "cfg-latest-version-name"].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.addEventListener("input", updateVersionGateHint);
+      el.addEventListener("change", updateVersionGateHint);
+    }
+  });
+
+  var markOutdatedBtn = document.getElementById("cfg-mark-outdated-btn");
+  if (markOutdatedBtn) {
+    markOutdatedBtn.addEventListener("click", function () {
+      var latestCode = parseInt(document.getElementById("cfg-latest-version-code").value, 10) || 38;
+      document.getElementById("cfg-min-version-code").value = String(latestCode);
+      document.getElementById("cfg-force-update-enabled").checked = true;
+      updateVersionGateHint();
+      showToast("Выставлен Force Update для всех сборок ниже versionCode " + latestCode + ". Нажмите «Сохранить настройки».", "success");
+    });
+  }
+
   function fillConfigForm(cfg) {
     if (!cfg) return;
     document.getElementById("cfg-maintenance-mode").checked = Boolean(cfg.maintenance_mode);
     document.getElementById("cfg-maintenance-message").value = cfg.maintenance_message || "";
     document.getElementById("cfg-registration-enabled").checked = Boolean(cfg.registration_enabled);
+    document.getElementById("cfg-force-update-enabled").checked = Boolean(cfg.force_update_enabled);
+    document.getElementById("cfg-soft-update-enabled").checked = Boolean(cfg.soft_update_enabled);
     document.getElementById("cfg-min-version-code").value = String(cfg.min_version_code || 28);
-    document.getElementById("cfg-latest-version-code").value = String(cfg.latest_version_code || 33);
-    document.getElementById("cfg-latest-version-name").value = cfg.latest_version_name || "2.7.12";
+    document.getElementById("cfg-latest-version-code").value = String(cfg.latest_version_code || 39);
+    document.getElementById("cfg-latest-version-name").value = cfg.latest_version_name || "2.7.18";
+    document.getElementById("cfg-update-title").value = cfg.update_title || "Версия устарела";
+    document.getElementById("cfg-update-message").value = cfg.update_message || "";
+    document.getElementById("cfg-update-url").value = cfg.update_url || "";
     document.getElementById("cfg-rustore-url").value = cfg.rustore_url || "";
     document.getElementById("cfg-ads-enabled").checked = Boolean(cfg.ads_enabled);
     document.getElementById("cfg-interstitial-enabled").checked = Boolean(cfg.interstitial_enabled);
@@ -2604,6 +3468,7 @@
     if (updLabel) {
       updLabel.textContent = cfg.updated_at ? "Последнее сохранение: " + formatDateTime(cfg.updated_at) : "Используются базовые значения";
     }
+    updateVersionGateHint();
     hydrateSdkDraftFromConfig(cfg);
   }
 
@@ -2621,9 +3486,14 @@
         maintenance_mode: document.getElementById("cfg-maintenance-mode").checked,
         maintenance_message: document.getElementById("cfg-maintenance-message").value.trim(),
         registration_enabled: document.getElementById("cfg-registration-enabled").checked,
+        force_update_enabled: document.getElementById("cfg-force-update-enabled").checked,
+        soft_update_enabled: document.getElementById("cfg-soft-update-enabled").checked,
         min_version_code: parseInt(document.getElementById("cfg-min-version-code").value, 10) || 28,
-        latest_version_code: parseInt(document.getElementById("cfg-latest-version-code").value, 10) || 33,
-        latest_version_name: document.getElementById("cfg-latest-version-name").value.trim() || "2.7.12",
+        latest_version_code: parseInt(document.getElementById("cfg-latest-version-code").value, 10) || 39,
+        latest_version_name: document.getElementById("cfg-latest-version-name").value.trim() || "2.7.18",
+        update_title: document.getElementById("cfg-update-title").value.trim(),
+        update_message: document.getElementById("cfg-update-message").value.trim(),
+        update_url: document.getElementById("cfg-update-url").value.trim(),
         rustore_url: document.getElementById("cfg-rustore-url").value.trim(),
         ads_enabled: document.getElementById("cfg-ads-enabled").checked,
         interstitial_enabled: document.getElementById("cfg-interstitial-enabled").checked,
